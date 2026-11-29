@@ -10,6 +10,10 @@
   },
   "homepage": "https://github.com/JasonWu1111/ccish#readme",
   "bugs": "https://github.com/JasonWu1111/ccish/issues",
+  "publishConfig": {
+    "registry": "https://registry.npmjs.org/",
+    "access": "public"
+  },
   "keywords": [
     "acp",
     "agent-client-protocol",
