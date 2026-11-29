@@ -29,6 +29,7 @@ import {
   deleteWordLeft,
   type EditorState,
   EMPTY_EDITOR,
+  editField,
   expandPastes,
   fromText,
   insert,
@@ -43,6 +44,7 @@ import {
   type PastedText,
   pasteLabel,
   shouldCollapse,
+  toStart,
   wordLeft,
   wordRight,
 } from "./input.ts";
@@ -71,6 +73,7 @@ import {
   joinParts,
   modeStyleFor,
   type QuestionCardState,
+  questionCardView,
   type RenderContext,
   renderBlock,
   renderCommandMenu,
@@ -81,7 +84,6 @@ import {
   renderOptionPicker,
   renderPermission,
   renderPlan,
-  renderQuestionCard,
   renderQueued,
   renderSessionPicker,
   renderWorking,
@@ -339,8 +341,6 @@ export function App({
   const [, setChordAt, chordRef] = useLatestState<number | undefined>(undefined);
   /** The card for questions the agent asked at the end of its turn. */
   const [card, setCard, cardRef] = useLatestState<QuestionCard | undefined>(undefined);
-  /** A free answer being typed in the input box for the card's current question. */
-  const [typingAnswer, setTypingAnswer, typingAnswerRef] = useLatestState<QuestionCard | undefined>(undefined);
   const dismissedQuestions = useRef(new Set<string>());
   /** Numbers pasted text and images alike; it keeps counting across messages. */
   const pasteCounter = useRef(0);
@@ -412,12 +412,9 @@ export function App({
   }, [transcript.items, transcript.turn.active]);
 
   useEffect(() => {
-    const open = cardRef.current ?? typingAnswerRef.current;
+    const open = cardRef.current;
     if (!pendingQuestion || dismissedQuestions.current.has(pendingQuestion.id)) {
-      if (open) {
-        setCard(undefined);
-        setTypingAnswer(undefined);
-      }
+      if (open) setCard(undefined);
       return;
     }
     if (open?.toolId === pendingQuestion.id) return;
@@ -429,10 +426,11 @@ export function App({
       cursor: 0,
       ticked: questions.map(() => []),
       answered: questions.map(() => false),
+      typed: questions.map(() => EMPTY_EDITOR),
       answers: [],
       openedAt: Date.now(),
     });
-  }, [pendingQuestion, cardRef, typingAnswerRef, setCard, setTypingAnswer]);
+  }, [pendingQuestion, cardRef, setCard]);
 
   const context: RenderContext = { cwd: info.cwd, width, rows: height, agentName: info.agentName, tick };
   const busy = transcript.turn.active || shellRunning || waiting;
@@ -588,7 +586,6 @@ export function App({
   const closeQuestions = (toolId: string) => {
     dismissedQuestions.current.add(toolId);
     setCard(undefined);
-    setTypingAnswer(undefined);
   };
 
   /** Records the answer to the card's current question; after the last one the answers go to the agent. */
@@ -598,7 +595,6 @@ export function App({
     const answers = [...state.answers, { question: question.question, answer }];
     const answered = state.answered.map((done, index) => done || index === state.index);
     if (state.index + 1 < state.questions.length) {
-      setTypingAnswer(undefined);
       setCard({ ...state, index: state.index + 1, cursor: 0, answers, answered });
       return;
     }
@@ -615,13 +611,19 @@ export function App({
       return;
     }
     if (row.kind === "type") {
-      setCard(undefined);
-      setTypingAnswer(state);
+      const typed = (state.typed?.[state.index] ?? EMPTY_EDITOR).value.trim();
+      // A number key moves to the row; Enter on it answers with the typed text, or ticks it.
+      if (state.cursor !== rowIndex || !typed) focusCardRow(state, rowIndex);
+      else if (question.multiSelect) tickCardRow(state, question.options.length);
+      else answerQuestion(state, typed);
       return;
     }
     if (row.kind === "submit") {
       const ticked = state.ticked[state.index] ?? [];
-      const labels = ticked.map((index) => question.options[index]?.label ?? "").filter(Boolean);
+      const typed = (state.typed?.[state.index] ?? EMPTY_EDITOR).value.trim();
+      const labels = ticked
+        .map((index) => (index === question.options.length ? typed : (question.options[index]?.label ?? "")))
+        .filter(Boolean);
       answerQuestion(state, labels.length > 0 ? labels.join(", ") : "(none)");
       return;
     }
@@ -629,14 +631,39 @@ export function App({
       answerQuestion(state, question.options[row.index]?.label ?? "");
       return;
     }
+    tickCardRow({ ...state, cursor: rowIndex }, row.index);
+  };
+
+  /** Ticks or unticks a row of a multi-select question: an option, or the typed answer. */
+  const tickCardRow = (state: QuestionCard, tickIndex: number, tick?: boolean) => {
     const current = new Set(state.ticked[state.index] ?? []);
-    if (current.has(row.index)) current.delete(row.index);
-    else current.add(row.index);
+    if (tick ?? !current.has(tickIndex)) current.add(tickIndex);
+    else current.delete(tickIndex);
     setCard({
       ...state,
-      cursor: rowIndex,
       ticked: state.ticked.map((list, index) => (index === state.index ? [...current].sort((a, b) => a - b) : list)),
     });
+  };
+
+  /** Selects a row; arriving at the typed answer puts its cursor at the start, as in Claude Code. */
+  const focusCardRow = (state: QuestionCard, rowIndex: number) => {
+    const question = state.questions[state.index];
+    const row = question ? cardRows(question)[rowIndex] : undefined;
+    const typed = state.typed?.map((field, index) => (index === state.index ? toStart(field) : field));
+    setCard({ ...state, cursor: rowIndex, ...(row?.kind === "type" && typed ? { typed } : {}) });
+  };
+
+  /** An edit in the `Type something` row; in a multi-select question, typing ticks it and clearing it unticks it. */
+  const editCardAnswer = (state: QuestionCard, next: EditorState | undefined) => {
+    const question = state.questions[state.index];
+    const field = state.typed?.[state.index] ?? EMPTY_EDITOR;
+    if (!question || !next) return;
+    const typed = (state.typed ?? state.questions.map(() => EMPTY_EDITOR)).map((entry, index) =>
+      index === state.index ? next : entry,
+    );
+    if (question.multiSelect && next.value !== field.value)
+      tickCardRow({ ...state, typed }, question.options.length, next.value.trim() !== "");
+    else setCard({ ...state, typed });
   };
 
   // ---------------------------------------------------------------- commands ccish runs itself
@@ -870,15 +897,8 @@ export function App({
   const submit = (text: string) => {
     const message = expandPastes(text, pastesRef.current).trim();
     if (!message) return;
-    const typing = typingAnswerRef.current;
     const shell = shellModeRef.current;
     const entry = historyEntry(text, shell);
-    if (typing) {
-      remember(entry);
-      resetInput();
-      answerQuestion(typing, message);
-      return;
-    }
     if (shell) {
       remember(entry);
       resetInput();
@@ -1128,6 +1148,14 @@ export function App({
   usePaste(
     (raw) => {
       services.onActivity?.();
+      const now = latest();
+      const open = cardRef.current;
+      if (open && !now.transcript.permission && !now.busy) {
+        const question = open.questions[open.index];
+        if (question && cardRows(question)[open.cursor]?.kind === "type")
+          editCardAnswer(open, editField(open.typed?.[open.index] ?? EMPTY_EDITOR, raw, {}));
+        return;
+      }
       const current = panelRef.current;
       if (current?.kind === "add-dir-input") {
         setPanel({ ...current, editor: insert(current.editor, normalizePaste(raw).replace(/\n/gu, "")) });
@@ -1148,8 +1176,10 @@ export function App({
       const question = open.questions[open.index];
       const rows = question ? cardRows(question) : [];
       const move = (delta: number) =>
-        setCard({ ...open, cursor: rows.length > 0 ? (open.cursor + delta + rows.length) % rows.length : 0 });
+        focusCardRow(open, rows.length > 0 ? (open.cursor + delta + rows.length) % rows.length : 0);
       const settled = Date.now() - open.openedAt >= CARD_GRACE_MS;
+      // The `Type something` row is a one-line field: what is typed there, digits included, is the answer.
+      const typing = rows[open.cursor]?.kind === "type";
       if (key.escape || (key.ctrl && input === "c")) closeQuestions(open.toolId);
       else if (!settled && (key.return || /^[1-9]$/u.test(input))) return;
       else if (key.upArrow) move(-1);
@@ -1157,7 +1187,10 @@ export function App({
       else if (key.tab && question?.multiSelect)
         setCard({ ...open, cursor: rows.findIndex((row) => row.kind === "submit") });
       else if (key.return) activateCardRow(open, open.cursor);
-      else if (/^[1-9]$/u.test(input)) {
+      else if (typing) {
+        if (!key.tab && !UNPARSED_SEQUENCE.test(input))
+          editCardAnswer(open, editField(open.typed?.[open.index] ?? EMPTY_EDITOR, input, key));
+      } else if (/^[1-9]$/u.test(input)) {
         // Digits follow the numbers on screen, which skip the Submit row.
         const target = rows.map((row, index) => ({ row, index })).filter(({ row }) => row.kind !== "submit")[
           Number(input) - 1
@@ -1287,9 +1320,7 @@ export function App({
     if (key.escape) {
       // Two Esc presses can arrive together as one Alt+Esc sequence.
       const twice = key.meta;
-      const typing = typingAnswerRef.current;
       if (now.busy) controller.cancel();
-      else if (typing && !now.editor.value) closeQuestions(typing.toolId);
       else if (now.shell && !now.editor.value) setShellMode(false);
       else if (now.menuOpen) resetInput();
       else if (now.editor.value) {
@@ -1573,7 +1604,13 @@ export function App({
     }
     sections.push({ text: view.text, gap: true });
   } else if (card && !permission && !busy) {
-    sections.push({ text: renderQuestionCard(card, width), gap: true });
+    const view = questionCardView(card, width);
+    if (view.cursor) {
+      const before = stack(sections, width);
+      cursorRow = before.length + (before.length > 0 ? 1 : 0) + view.cursor.row;
+      cursorCol = view.cursor.col;
+    }
+    sections.push({ text: view.text, gap: true });
   } else if (picker && pickerOption && !permission) {
     sections.push({
       text: renderOptionPicker(
@@ -1606,16 +1643,9 @@ export function App({
           : {}),
         ...(queued.length > 0
           ? { placeholder: tokens.input.queuedPlaceholder }
-          : typingAnswer
-            ? {
-                placeholder: tokens.text.questionTypePlaceholder.replace(
-                  "{question}",
-                  typingAnswer.questions[typingAnswer.index]?.question ?? "",
-                ),
-              }
-            : busy
-              ? {}
-              : { placeholder: `Message ${info.agentName}` }),
+          : busy
+            ? {}
+            : { placeholder: `Message ${info.agentName}` }),
         busy,
         shell: search ? !shownEntry && search.draft.shell : shellMode,
         // Room for the rules, the footer or command menu, and a little of the transcript above.

@@ -4,6 +4,8 @@ import {
   deleteForward,
   deleteWordBefore,
   deleteWordLeft,
+  EMPTY_EDITOR,
+  editField,
   expandPastes,
   fromText,
   insert,
@@ -119,5 +121,27 @@ describe("pasted text", () => {
     expect(label).toBe("[Pasted text #2 +3 lines]");
     expect(pasteLabel(3, "x".repeat(1200))).toBe("[Pasted text #3]");
     expect(expandPastes(`${label} why?`, [{ id: 2, text: "a\nb\nc\nd", label }])).toBe("a\nb\nc\nd why?");
+  });
+});
+
+describe("editField", () => {
+  it("types, moves and deletes like the input box", () => {
+    let state = editField(EMPTY_EDITOR, "Rust 2024", {}) ?? EMPTY_EDITOR;
+    expect(state).toEqual(at("Rust 2024", 9));
+    state = editField(state, "", { leftArrow: true }) ?? state;
+    state = editField(state, "", { leftArrow: true }) ?? state;
+    for (let i = 0; i < 3; i++) state = editField(state, "", { backspace: true }) ?? state;
+    expect(state).toEqual(at("Rust24", 4));
+    expect(editField(state, "a", { ctrl: true })).toEqual(at("Rust24", 0));
+    expect(editField(state, "e", { ctrl: true })).toEqual(at("Rust24", 6));
+    expect(editField(at("one two", 7), "w", { ctrl: true })).toEqual(at("one ", 4));
+    expect(editField(at("one two", 3), "k", { ctrl: true })).toEqual(at("one", 3));
+    expect(editField(at("one two", 3), "u", { ctrl: true })).toEqual(at(" two", 0));
+  });
+
+  it("keeps the answer on one line and ignores keys that are not edits", () => {
+    expect(editField(EMPTY_EDITOR, "a\nb\r\nc", {})).toEqual(at("a b c", 5));
+    expect(editField(at("x", 1), "", {})).toBeUndefined();
+    expect(editField(at("x", 1), "z", { ctrl: true })).toBeUndefined();
   });
 });

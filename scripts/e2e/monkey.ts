@@ -57,8 +57,6 @@ interface Screen {
   picker: boolean;
   /** A question card from the agent replaces the input box. */
   card: boolean;
-  /** The input box takes a typed answer to the agent's question. */
-  answering: boolean;
   menu: boolean;
   /** File suggestions for an `@` word replace the footer. */
   mention: boolean;
@@ -110,7 +108,6 @@ function read(state: TerminalState): Screen {
     permission: /Do you want to (?:make this edit|proceed)/u.test(text) && / Esc to cancel/u.test(text),
     picker: /Enter to confirm · Esc to cancel/u.test(text),
     card: /Enter to select · ↑\/↓ to navigate · Esc to cancel/u.test(text),
-    answering: (inputBox?.rows[0]?.text ?? "").includes("Type your answer to:"),
     menu: below.some((line) => /^ {2}(?:❯| ) \/\S/u.test(line.text)),
     mention: below.some((line) => /^ {2}(?:❯| ) \+ /u.test(line.text)),
     searching: below.some((line) => /^ {2}(?:search prompts|no matching prompt): /u.test(line.text)),
@@ -188,6 +185,28 @@ function violations(screen: Screen, sent: readonly Prompt[]): string[] {
           `cursor not in the input box: ${formatCursor(cursor)}, box rows ${box.rows.map((r) => r.index).join(",")}`,
         );
       }
+    }
+  }
+  if (!screen.exited && screen.card && !screen.permission) {
+    // The Type something row is a field: selected, it holds the cursor; any other selected row hides it.
+    // That row is the one followed by Submit (multiple choice) or by the rule above Chat about this.
+    const lines = screen.visible;
+    const at = lines.findIndex((line) => /^❯ \d+\. /u.test(line.text));
+    if (at >= 0) {
+      let end = at + 1;
+      while (
+        end < lines.length &&
+        /^ {5,}\S/u.test(lines[end]?.text ?? "") &&
+        !/^ +Submit$/u.test(lines[end]?.text ?? "")
+      )
+        end++;
+      const next = lines[end];
+      const field = next !== undefined && (isRule(next, state.cols) || /^ +Submit$/u.test(next.text));
+      const cursor = state.cursor;
+      const top = (lines[at] as GridLine).index;
+      if (field && (!cursor.visible || cursor.row < top || cursor.row >= next.index || cursor.col >= state.cols))
+        problems.push(`cursor not in the card's Type something row: ${formatCursor(cursor)}, row ${top}`);
+      if (!field && cursor.visible) problems.push(`cursor shows on a card option: ${formatCursor(cursor)}`);
     }
   }
   return problems;
@@ -323,11 +342,14 @@ async function act(run: Run, screen: Screen): Promise<void> {
     return;
   }
   if (screen.card) {
-    const choice = rng.weighted({ move: 4, choose: 3, digit: 2, tab: 1, cancel: 1 });
+    const choice = rng.weighted({ move: 4, choose: 3, digit: 2, type: 2, edit: 1, tab: 1, cancel: 1 });
     log.push(`card:${choice}`);
     if (choice === "move") session.key(rng.pick(["up", "down"] as Key[]));
     else if (choice === "choose") session.key("enter");
     else if (choice === "digit") session.send(String(rng.int(1, 6)));
+    // Typed text lands in the Type something row when it is selected, and is ignored elsewhere.
+    else if (choice === "type") await session.type(randomText(rng, rng.int(1, 3)), 2);
+    else if (choice === "edit") session.key(rng.pick(["backspace", "left", "right"] as Key[]));
     else if (choice === "tab") session.key("tab");
     else session.key("escape");
     return;
@@ -453,8 +475,7 @@ async function act(run: Run, screen: Screen): Promise<void> {
       await clearInput(run, screen);
       const token = `Q${++run.promptNo}:`;
       const text = `${token} ${rng.pick(BEHAVIOURS)}${randomText(rng, rng.int(1, 12))}`;
-      // Typed while an answer is expected, the text answers the question instead of being a message.
-      const prompt: Prompt = { token, idle: !screen.busy && !screen.answering };
+      const prompt: Prompt = { token, idle: !screen.busy };
       run.sent.push(prompt);
       await session.type(text, 2);
       if (rng.chance(0.2)) session.paste(`\n${STACK_TRACE}`);
@@ -465,7 +486,7 @@ async function act(run: Run, screen: Screen): Promise<void> {
       const after = read(await session.state());
       if (after.queued || after.busy !== screen.busy) prompt.idle = prompt.idle && !after.queued;
       // A question card that opened while this was typed takes the keys; the message never goes out.
-      if (after.card || after.answering) prompt.idle = false;
+      if (after.card) prompt.idle = false;
       log.push(`prompt:${JSON.stringify(text.slice(0, 60))}${prompt.idle ? "" : " (queued)"}`);
       return;
     }

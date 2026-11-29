@@ -1846,6 +1846,12 @@ const scenarios: Scenario[] = [
         session.key("down");
         await session.waitQuiet(400, 10_000);
         session.mark("card-down");
+        session.key("down");
+        await session.waitQuiet(400, 10_000);
+        session.mark("type-row");
+        await session.type("Rust 2024");
+        await session.waitQuiet(400, 10_000);
+        session.mark("typed");
         session.key("enter");
         await waitTurns(session, 2);
         await sleep(800);
@@ -1864,6 +1870,13 @@ const scenarios: Scenario[] = [
         session.key("enter");
         await session.waitQuiet(400, 5_000);
         session.mark("multi-ticked");
+        session.key("down");
+        await session.waitQuiet(300, 5_000);
+        session.key("down");
+        await session.waitQuiet(300, 5_000);
+        await session.type("format");
+        await session.waitQuiet(400, 5_000);
+        session.mark("multi-typed");
         session.key("tab");
         await session.waitQuiet(300, 5_000);
         session.key("enter");
@@ -1881,12 +1894,17 @@ const scenarios: Scenario[] = [
       const typeRow = find(cardFrame, /^ {2}3\. Type something\.$/u);
       const chat = find(cardFrame, /^ {2}4\. Chat about this$/u);
       const moved = find(screenOf(f.get("card-down")), /^❯ 2\. JavaScript$/u);
+      const field = find(screenOf(f.get("type-row")), /^❯ 3\. Type something\.$/u);
+      const fieldCursor = cursorIn(f.get("type-row"));
+      const typed = find(screenOf(f.get("typed")), /^❯ 3\. Rust 2024$/u);
+      const typedCursor = cursorIn(f.get("typed"));
       const answered = f.get("answered");
       const head = find(answered, new RegExp(`^⏺ Answered ${T.name}'s questions:$`, "u"));
-      const answerRow = find(answered, /⎿ \u00a0· Should this project use TypeScript or JavaScript\? → JavaScript$/u);
+      const answerRow = find(answered, /⎿ \u00a0· Should this project use TypeScript or JavaScript\? → Rust 2024$/u);
       const reply = findAll(answered, /^⏺ /u).at(-1);
       const ticked = findAll(screenOf(f.get("multi-ticked")), /\[✔\]/u);
-      const multiAnswer = find(f.get("multi-answered"), /⎿ \u00a0· .+ → .+, .+$/u);
+      const multiTyped = find(screenOf(f.get("multi-typed")), /^❯ 4\. \[✔\] format$/u);
+      const multiAnswer = find(f.get("multi-answered"), /⎿ \u00a0· .+ → .+, .+, format$/u);
       return [
         expectStyle("Card label chip: black text on accent.interactive", chip, 1, { bg: color["accent.interactive"] }),
         expectStyle("The question is bold", question, 0, { bold: true }),
@@ -1896,16 +1914,29 @@ const scenarios: Scenario[] = [
         expectStyle("The Type something row is text.secondary", typeRow, 5, { fg: color["text.secondary"] }),
         check("The last option is Chat about this", chat !== undefined, show(chat)),
         check("↓ moves the selection", moved !== undefined, show(moved)),
+        expectStyle("Selected, the empty Type something field shows its placeholder dimmed", field, 5, { dim: true }),
+        check(
+          "The cursor waits in the Type something field, at column 5",
+          fieldCursor?.visible === true && fieldCursor.row === field?.line.index && fieldCursor.col === 5,
+          fieldCursor ? formatCursor(fieldCursor) : "no cursor",
+        ),
+        check("Typing on that row, digits included, fills the field", typed !== undefined, show(typed)),
+        expectStyle("The typed answer is in the default color", typed, 5, { fg: undefined }),
+        check(
+          "The cursor follows the typed text",
+          typedCursor?.visible === true && typedCursor.row === typed?.line.index && typedCursor.col === 14,
+          typedCursor ? formatCursor(typedCursor) : "no cursor",
+        ),
         check(
           "While the card shows, agy's own text copy of the options does not",
           find(cardFrame, /- \[1\]/u) === undefined,
           "no text copy",
         ),
         check(`After answering, Answered ${T.name}'s questions: shows`, head?.col === 0, show(head)),
-        check("The answer is recorded as · question → answer", answerRow !== undefined, show(answerRow)),
+        check("The typed answer is recorded as · question → answer", answerRow !== undefined, show(answerRow)),
         check(
           "The agent receives the answer and goes on",
-          reply?.line.text.includes("JavaScript") === true || reply?.line.text.includes("console") === true,
+          /Rust|println|fn main/u.test(reply?.line.text ?? ""),
           show(reply),
         ),
         check(
@@ -1914,7 +1945,12 @@ const scenarios: Scenario[] = [
           ticked.map(show).join(" | "),
         ),
         expectStyle("The tick mark is status.success", ticked[0], 0, { fg: color["status.success"] }),
-        check("Multiple answers are joined with commas", multiAnswer !== undefined, show(multiAnswer)),
+        check("In a multiple-choice question, typing an answer ticks it", multiTyped !== undefined, show(multiTyped)),
+        check(
+          "Multiple answers are joined with commas, the typed one last",
+          multiAnswer !== undefined,
+          show(multiAnswer),
+        ),
         check(
           "In a multiple-choice card Submit takes no number, Chat about this is 5.",
           find(screenOf(f.get("multi")), /^ {2}5\. Chat about this$/u) !== undefined,

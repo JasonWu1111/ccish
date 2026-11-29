@@ -5,6 +5,7 @@ import {
   assistantParts,
   formatAge,
   joinParts,
+  questionCardView,
   renderAnswers,
   renderAssistant,
   renderFooter,
@@ -400,9 +401,9 @@ describe("renderQuestionCard", () => {
   const state = { questions: [single], index: 0, cursor: 0, ticked: [[]], answered: [false] };
 
   it("lays out the measured single-choice card", () => {
-    const lines = plain(renderQuestionCard(state, 40));
+    const lines = plain(renderQuestionCard(state, 60));
     expect(lines).toEqual([
-      "─".repeat(40),
+      "─".repeat(60),
       " ☐ Question ",
       "",
       "Which language?",
@@ -411,11 +412,13 @@ describe("renderQuestionCard", () => {
       "     typed",
       "  2. JavaScript",
       "  3. Type something.",
-      "─".repeat(40),
+      "─".repeat(60),
       "  4. Chat about this",
       "",
       "Enter to select · ↑/↓ to navigate · Esc to cancel",
     ]);
+    // Narrower than the footer, it wraps instead of running past the edge.
+    expect(plain(renderQuestionCard(state, 40)).every((line) => visibleWidth(line) <= 40)).toBe(true);
   });
 
   it("shows ticks, the Submit row and the tab bar for a multi-select question", () => {
@@ -425,6 +428,56 @@ describe("renderQuestionCard", () => {
     expect(lines).toContain("❯ 2. [✔] JavaScript");
     expect(lines).toContain("     Submit");
     expect(lines).toContain("  4. Chat about this");
+  });
+
+  it("makes the selected Type something row a field: a dim placeholder and the cursor at column 5", () => {
+    const view = questionCardView({ ...state, cursor: 2 }, 40);
+    const lines = plain(view.text);
+    const row = lines.indexOf("❯ 3. Type something.");
+    expect(row).toBeGreaterThan(0);
+    expect(view.text.split("\n")[row]).toContain("\u001b[2mType something.");
+    expect(view.cursor).toEqual({ row, col: 5 });
+    expect(questionCardView(state, 40).cursor).toBeUndefined();
+  });
+
+  it("shows the typed answer in the default color with the cursor where it was typed", () => {
+    const typed = [{ value: "Rust 2024", cursor: 7 }];
+    const view = questionCardView({ ...state, cursor: 2, typed }, 40);
+    const lines = plain(view.text);
+    const row = lines.indexOf("❯ 3. Rust 2024");
+    expect(view.text.split("\n")[row]?.endsWith("Rust 2024")).toBe(true);
+    expect(view.cursor).toEqual({ row, col: 12 });
+    // Moved away, the answer stays and the cursor goes.
+    const away = questionCardView({ ...state, cursor: 0, typed }, 40);
+    expect(plain(away.text)).toContain("  3. Rust 2024");
+    expect(away.cursor).toBeUndefined();
+  });
+
+  it("ticks the typed answer of a multi-select question and counts wide characters for the cursor", () => {
+    const multi = { ...single, multiSelect: true };
+    const typed = [{ value: "格式化", cursor: 3 }];
+    const view = questionCardView({ ...state, questions: [multi], ticked: [[2]], cursor: 2, typed }, 40);
+    const lines = plain(view.text);
+    const row = lines.indexOf("❯ 3. [✔] 格式化");
+    expect(row).toBeGreaterThan(0);
+    expect(view.cursor).toEqual({ row, col: 15 });
+    expect(lines[1]).toBe("←  ☒ Question  ✔ Submit  →");
+    const empty = questionCardView({ ...state, questions: [multi], cursor: 2 }, 40);
+    expect(plain(empty.text)).toContain("❯ 3. [ ] Type something");
+    expect(empty.cursor?.col).toBe(9);
+  });
+
+  it("wraps a long typed answer under its first character, within the width", () => {
+    const value = "word ".repeat(16).trim();
+    const typed = [{ value, cursor: [...value].length }];
+    const view = questionCardView({ ...state, cursor: 2, typed }, 40);
+    const lines = plain(view.text);
+    const first = lines.findIndex((line) => line.startsWith("❯ 3. word"));
+    // As in the input box, the space at a break is kept, at the start of the next row.
+    expect(lines[first + 1]).toMatch(/^ {5} ?word/u);
+    expect(lines.every((line) => visibleWidth(line) <= 40)).toBe(true);
+    expect(view.cursor?.row).toBeGreaterThan(first);
+    expect(view.cursor?.col).toBeLessThan(40);
   });
 });
 

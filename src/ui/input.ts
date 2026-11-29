@@ -174,6 +174,42 @@ export function continuesLine(state: EditorState): EditorState | undefined {
   return edit(list, state.cursor);
 }
 
+/** The keys a one-line field reads, as Ink reports them. */
+export interface FieldKey {
+  leftArrow?: boolean;
+  rightArrow?: boolean;
+  home?: boolean;
+  end?: boolean;
+  backspace?: boolean;
+  delete?: boolean;
+  ctrl?: boolean;
+  meta?: boolean;
+}
+
+/**
+ * One key in a one-line field, such as a question card's typed answer: moving, deleting and typing as in
+ * the input box, with line breaks typed or pasted becoming spaces. `undefined` when the key is not an edit.
+ */
+export function editField(state: EditorState, input: string, key: FieldKey): EditorState | undefined {
+  const word = key.meta || key.ctrl;
+  if (key.leftArrow) return word ? wordLeft(state) : moveCursor(state, -1);
+  if (key.rightArrow) return word ? wordRight(state) : moveCursor(state, 1);
+  if (key.home || (key.ctrl && input === "a")) return toStart(state);
+  if (key.end || (key.ctrl && input === "e")) return toEnd(state);
+  if (key.meta && input === "b") return wordLeft(state);
+  if (key.meta && input === "f") return wordRight(state);
+  if (key.ctrl && input === "b") return moveCursor(state, -1);
+  if (key.ctrl && input === "f") return moveCursor(state, 1);
+  if (key.backspace && key.meta) return deleteWordLeft(state).state;
+  if (key.backspace || (key.ctrl && input === "h")) return backspace(state);
+  if (key.delete || (key.ctrl && input === "d")) return deleteForward(state);
+  if (key.ctrl && input === "w") return deleteWordBefore(state).state;
+  if (key.ctrl && input === "k") return cut(state, state.cursor, chars(state.value).length).state;
+  if (key.ctrl && input === "u") return cut(state, 0, state.cursor).state;
+  if (key.ctrl || key.meta || !input) return undefined;
+  return insert(state, input.replace(/\r\n?|\n/gu, " "));
+}
+
 /** The `/name` being typed, if the input is a bare slash command so far. */
 export function commandQuery(value: string): string | undefined {
   const match = /^\/(\S*)$/u.exec(value);

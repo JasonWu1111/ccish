@@ -18,7 +18,7 @@ import {
 } from "./ansi.ts";
 import type { Block } from "./blocks.ts";
 import { diffStats, renderDiff } from "./diff.ts";
-import { cursorCell, displayText, type EditorRow, layoutRows } from "./input.ts";
+import { cursorCell, displayText, type EditorRow, type EditorState, EMPTY_EDITOR, layoutRows } from "./input.ts";
 import { renderInlineMarkdown, renderMarkdown, renderMarkdownBlocks, wrapText } from "./markdown.ts";
 import tokens from "./style-tokens.json" with { type: "json" };
 
@@ -423,14 +423,31 @@ export interface QuestionCardState {
   index: number;
   /** Selected row of the shown question, an index into `cardRows`. */
   cursor: number;
-  /** Ticked option indexes of each multi-select question. */
+  /**
+   * Ticked rows of each multi-select question: option indexes, and the number of options for the typed
+   * answer.
+   */
   ticked: readonly (readonly number[])[];
   /** Questions already answered. */
   answered: readonly boolean[];
+  /** The answer typed into each question's `Type something` row. */
+  typed?: readonly EditorState[];
 }
 
 /** The card for a question the agent asked: the choices, a free answer, or talking it over instead. */
 export function renderQuestionCard(state: QuestionCardState, width: number): string {
+  return questionCardView(state, width).text;
+}
+
+/**
+ * The question card and, while its `Type something` row is selected, where the terminal cursor goes in
+ * that row: the row is a one-line field the answer is typed into.
+ */
+export function questionCardView(
+  state: QuestionCardState,
+  width: number,
+): { text: string; cursor?: { row: number; col: number } } {
+  let cursor: { row: number; col: number } | undefined;
   const accent = color["accent.interactive"];
   const question = state.questions[state.index] as Question;
   const chip = (q: Question, index: number, current: boolean) => {
@@ -476,11 +493,33 @@ export function renderQuestionCard(state: QuestionCardState, width: number): str
           ...wrapText(option.description, width - descIndent.length).map((d) => `${descIndent}${paint(d, secondary)}`),
         );
     } else if (row.kind === "type") {
-      const text = question.multiSelect
-        ? tokens.text.questionTypeSomething.replace(/\.$/u, "")
-        : tokens.text.questionTypeSomething;
-      const label = selected ? paint(text, { fg: accent }) : paint(text, secondary);
-      lines.push(`${lead}${number} ${question.multiSelect ? "[ ] " : ""}${label}`);
+      const field = state.typed?.[state.index] ?? EMPTY_EDITOR;
+      const box = question.multiSelect
+        ? `${ticked.has(question.options.length) ? paint("[✔]", { fg: color["status.success"] }) : "[ ]"} `
+        : "";
+      const hang = 2 + visibleWidth(`${numbered}. `) + visibleWidth(box);
+      if (field.value === "") {
+        const text = question.multiSelect
+          ? tokens.text.questionTypeSomething.replace(/\.$/u, "")
+          : tokens.text.questionTypeSomething;
+        lines.push(`${lead}${number} ${box}${paint(text, selected ? { dim: true } : secondary)}`);
+        if (selected) cursor = { row: lines.length - 1, col: hang };
+      } else {
+        // The typed answer wraps under its own first character, keeping a cell free for the cursor.
+        const textRows = layoutRows(field.value, Math.max(10, width - hang - 1));
+        const top = lines.length;
+        lines.push(
+          ...textRows.map((textRow, at) =>
+            at === 0
+              ? `${lead}${number} ${box}${displayText(textRow.text)}`
+              : `${" ".repeat(hang)}${displayText(textRow.text)}`,
+          ),
+        );
+        if (selected) {
+          const cell = cursorCell(textRows, field.value, field.cursor);
+          cursor = { row: top + cell.row, col: hang + cell.col };
+        }
+      }
     } else if (row.kind === "submit") {
       lines.push(
         `${selected ? paint(glyph.prompt, { fg: accent }) : " "}    ${paint(tokens.text.questionSubmit, { bold: true, ...(selected ? { fg: accent } : {}) })}`,
@@ -491,8 +530,8 @@ export function renderQuestionCard(state: QuestionCardState, width: number): str
       lines.push(`${lead}${selected ? number : `${numbered}.`} ${label}`);
     }
   });
-  lines.push("", paint(tokens.text.questionFooter, secondary));
-  return lines.join("\n");
+  lines.push("", ...wrapText(paint(tokens.text.questionFooter, secondary), width));
+  return { text: lines.join("\n"), ...(cursor ? { cursor } : {}) };
 }
 
 function plural(count: number, word: string): string {

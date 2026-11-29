@@ -186,7 +186,6 @@
     "questionChat": "Chat about this",
     "questionSubmit": "Submit",
     "questionAnswered": "Answered {agent}'s questions:",
-    "questionTypePlaceholder": "Type your answer to: {question}",
     "attachmentRead": "Read {path} ({n} lines)",
     "resumeTitle": "Resume session",
     "resumeCount": " ({i} of {n})",

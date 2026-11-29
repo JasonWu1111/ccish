@@ -156,9 +156,18 @@ When the agent ends its turn by asking the user a question with options, the inp
 3. Blank line, the question (`#ffffff` bold), blank line.
 4. Options: selected row `❯ ` (`#b1b9f9`) + number (`#999999`) + text (`#b1b9f9`); other rows are indented 2 cells, with text in the default color; an option's description is on the next line at column 5 (column 9 for multiple choice), `#999999`. Multiple-choice options are preceded by `[ ] `, which becomes `[✔]` (`#4eba65`) when checked.
 5. After the options: `Type something.` (`#999999`; `[ ] Type something` for multiple choice); a multiple-choice question also has a bold `Submit` at column 5 (without a number); then a full-width rule and `Chat about this`.
-6. Blank line, `Enter to select · ↑/↓ to navigate · Esc to cancel` (`#999999`).
+6. Blank line, `Enter to select · ↑/↓ to navigate · Esc to cancel` (`#999999`), wrapped when the terminal is narrower.
 
-In a single-choice question, Enter or a number key selects directly; in a multiple-choice question, Enter toggles the check and Tab jumps to Submit. Enter and number keys within 400ms of the card appearing are not taken as a choice, so that text being typed is not taken as an answer. Choosing `Type something.` takes the answer in the input box (placeholder `Type your answer to: {question}`); `Chat about this` and Esc close the card and return to normal input. Once every question is answered, the answers are sent to the agent as the next message, and the transcript shows:
+In a single-choice question, Enter or a number key selects directly; in a multiple-choice question, Enter toggles the check and Tab jumps to Submit. Enter and number keys within 400ms of the card appearing are not taken as a choice, so that text being typed is not taken as an answer. `Chat about this` and Esc close the card and return to normal input.
+
+The `Type something` row is a one-line field for the user's own answer:
+
+- Selected and empty: the selection mark and number as on other rows, the placeholder dimmed (`dim`), and the terminal cursor shown at the placeholder's first column (column 5; column 9 after `[ ] ` in a multiple-choice question). On any other row the cursor is hidden.
+- Typed text replaces the placeholder in the default color and wraps under its own first character; the cursor follows the text. Everything typed goes into the field, digits included; ←/→ and the input box's editing keys (Backspace, Ctrl+A/E/W/U/K, Alt+←/→) work in it.
+- Moving away keeps the text (default color, no selection mark) and hides the cursor; coming back puts the cursor at the start of the text. A number key moves the selection to the row.
+- Single choice: Enter answers with the typed text; on an empty field it does nothing.
+- Multiple choice: typing ticks the row (`[✔]`, `#4eba65`) and clearing it unticks it; Enter toggles the tick and keeps the text. On Submit the typed text follows the ticked options in the answer.
+- Claude Code's footer adds `ctrl+g to edit in VS Code` while this row is selected; ccish has no such key and keeps the footer unchanged. Once every question is answered, the answers are sent to the agent as the next message, and the transcript shows:
 
 ```
 ⏺ Answered {agent}'s questions:

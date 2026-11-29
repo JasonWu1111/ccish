@@ -721,6 +721,63 @@ export const SCENARIOS: Scenario[] = [
     },
   },
   {
+    name: "ask-question-type",
+    model: haiku,
+    async run(session) {
+      await waitReady(session);
+      await session.type(
+        "Before you start, use the AskUserQuestion tool to ask me a single-choice question: should this project use TypeScript or JavaScript? Give two options. Once I answer, reply with only the answer I gave, and do not call any other tools.",
+      );
+      session.key("enter");
+      await session.waitForText(/TypeScript[\s\S]*JavaScript[\s\S]*(Enter|enter)/u, 90_000);
+      await session.waitQuiet(1500, 20_000);
+      session.mark("card");
+      await step(session, "type-row", () => repeat(session, "down", 2));
+      await step(session, "typed", () => session.type("Rust"));
+      await step(session, "typed-digits", () => session.type(" 2024"));
+      await step(session, "left", () => repeat(session, "left", 2));
+      await step(session, "backspace", () => repeat(session, "backspace", 3));
+      await step(session, "up-away", () => session.key("up"));
+      await step(session, "down-back", () => session.key("down"));
+      session.key("enter");
+      await sleep(2000);
+      session.mark("answered");
+      while (session.quietFor() < 3000) await sleep(500);
+      session.mark("turn-done");
+      await session.type(
+        "Now ask me a multiple-choice question: which checks to turn on (lint, test, typecheck), allowing more than one. Then reply only with what I picked.",
+      );
+      session.key("enter");
+      await session.waitForText(/lint[\s\S]*typecheck[\s\S]*(Enter|enter)/u, 90_000);
+      await session.waitQuiet(1500, 20_000);
+      session.mark("multi-card");
+      await step(session, "multi-type-row", () => repeat(session, "down", 3));
+      await step(session, "multi-typed", () => session.type("格式化"));
+      await step(session, "multi-up-away", () => session.key("up"));
+      await step(session, "multi-down-back", () => session.key("down"));
+      await step(session, "multi-cleared", () => repeat(session, "backspace", 3));
+      await step(session, "multi-empty-enter", () => session.key("enter"));
+      await step(session, "multi-retyped", () => session.type("fmt"));
+      await step(session, "multi-enter", () => session.key("enter"));
+      await step(session, "multi-tab", () => session.key("tab"));
+      session.key("enter");
+      await sleep(2000);
+      session.mark("multi-answered");
+      while (session.quietFor() < 3000) await sleep(500);
+      session.mark("multi-done");
+      await session.type(
+        "Now ask me one more single-choice question: tabs or spaces? Then reply only with what I picked.",
+      );
+      session.key("enter");
+      await session.waitForText(/[Tt]abs[\s\S]*[Ss]paces[\s\S]*(Enter|enter)/u, 90_000);
+      await session.waitQuiet(1500, 20_000);
+      session.mark("last-card");
+      await step(session, "last-type-row", () => repeat(session, "down", 2));
+      await step(session, "last-empty-enter", () => session.key("enter"));
+      await step(session, "last-escape", () => session.key("escape"));
+    },
+  },
+  {
     name: "queue-cancel",
     model: haiku,
     async run(session) {

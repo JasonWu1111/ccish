@@ -4,7 +4,7 @@
 - ccish: 5d1a7d1 (with uncommitted changes) (built dist/cli.js)
 - agy: 1.5.20
 - Terminal: 100×40, xterm-256color, truecolor
-- Result: 314/314 checks passed
+- Result: 320/320 checks passed
 
 Method: `pnpm accept:agy` runs `ccish agy` in a pseudo-terminal, types each scenario's input and answers permission requests, rebuilds the character grid at every mark with `@xterm/headless`, and asserts glyphs, column positions, colors and attributes item by item against `docs/style-spec.md` and `src/ui/style-tokens.json`, along with real effects such as file changes.
 
@@ -34,7 +34,7 @@ Method: `pnpm accept:agy` runs `ccish agy` in a pseudo-terminal, types each scen
 | resize | Resizing the terminal: the input box is redrawn at the new width, with no ghost copy | 3/3 | 11s |
 | subagent | Starting subagents: shown together as a group of background agents, listed by role | 7/7 | 41s |
 | background-task | Background command: Running in the background, reported separately when it ends | 6/6 | 64s |
-| question | The agent asks a question: choice card, single and multiple choice, answer record | 15/15 | 57s |
+| question | The agent asks a question: choice card, single and multiple choice, answer record | 21/21 | 46s |
 | plan-review | Plan mode: the plan document shows as Markdown, carried out after confirming on the review card | 6/6 | 105s |
 | mention | @ file mentions: completion menu, Tab to accept, the files and directories read are listed under the message | 14/14 | 16s |
 | image | Images: Ctrl+V pastes the clipboard image, a dragged-in image file, the images are listed under the message | 9/9 | 18s |
@@ -383,13 +383,19 @@ Method: `pnpm accept:agy` runs `ccish agy` in a pseudo-terminal, types each scen
 | The Type something row is text.secondary | ✅ | `line 20, col 0:   ⟦fg=#999999⟧3. Type something.⟦/⟧ → {"fg":"#999999"}` |
 | The last option is Chat about this | ✅ | `line 22, col 0:   4. Chat about this` |
 | ↓ moves the selection | ✅ | `line 19, col 0: ⟦fg=#b1b9f9⟧❯⟦/⟧ ⟦fg=#999999⟧2.⟦/⟧ ⟦fg=#b1b9f9⟧JavaScript⟦/⟧` |
+| Selected, the empty Type something field shows its placeholder dimmed | ✅ | `line 20, col 0: ⟦fg=#b1b9f9⟧❯⟦/⟧ ⟦fg=#999999⟧3.⟦/⟧ ⟦dim⟧Type something.⟦/⟧ → {"dim":true}` |
+| The cursor waits in the Type something field, at column 5 | ✅ | `cursor: line 20, col 5, visible` |
+| Typing on that row, digits included, fills the field | ✅ | `line 20, col 0: ⟦fg=#b1b9f9⟧❯⟦/⟧ ⟦fg=#999999⟧3.⟦/⟧ Rust 2024` |
+| The typed answer is in the default color | ✅ | `line 20, col 0: ⟦fg=#b1b9f9⟧❯⟦/⟧ ⟦fg=#999999⟧3.⟦/⟧ Rust 2024 → {}` |
+| The cursor follows the typed text | ✅ | `cursor: line 20, col 14, visible` |
 | While the card shows, agy's own text copy of the options does not | ✅ | `no text copy` |
 | After answering, Answered Antigravity's questions: shows | ✅ | `line 13, col 0: ⟦fg=#999999⟧⏺⟦/⟧ Answered Antigravity's questions:` |
-| The answer is recorded as · question → answer | ✅ | `line 14, col 2: ⟦fg=#999999⟧  ⎿  · Should this project use TypeScript or JavaScript? → JavaScript⟦/⟧` |
-| The agent receives the answer and goes on | ✅ | `line 16, col 0: ⟦fg=#ffffff⟧⏺⟦/⟧ console.log("Hello, World!");` |
+| The typed answer is recorded as · question → answer | ✅ | `line 14, col 2: ⟦fg=#999999⟧  ⎿  · Should this project use TypeScript or JavaScript? → Rust 2024⟦/⟧` |
+| The agent receives the answer and goes on | ✅ | `line 16, col 0: ⟦fg=#ffffff⟧⏺⟦/⟧ fn main() { println!("Hello, world!"); }` |
 | In a multiple-choice question Enter ticks an option, shown as [✔] | ✅ | `line 31, col 5:   ⟦fg=#999999⟧1.⟦/⟧ ⟦fg=#4eba65⟧[✔]⟦/⟧ lint \| line 32, col 5: ⟦fg=#b1b9f9⟧❯⟦/⟧ ⟦fg=#999999⟧2.⟦/⟧ ⟦fg=#4eba65⟧[✔]⟦/⟧ ⟦fg=#b1b9f9⟧test⟦/⟧` |
 | The tick mark is status.success | ✅ | `line 31, col 5:   ⟦fg=#999999⟧1.⟦/⟧ ⟦fg=#4eba65⟧[✔]⟦/⟧ lint → {"fg":"#4eba65"}` |
-| Multiple answers are joined with commas | ✅ | `line 27, col 2: ⟦fg=#999999⟧  ⎿  · Which checks should be enabled? → lint, test⟦/⟧` |
+| In a multiple-choice question, typing an answer ticks it | ✅ | `line 34, col 0: ⟦fg=#b1b9f9⟧❯⟦/⟧ ⟦fg=#999999⟧4.⟦/⟧ ⟦fg=#4eba65⟧[✔]⟦/⟧ format` |
+| Multiple answers are joined with commas, the typed one last | ✅ | `line 27, col 2: ⟦fg=#999999⟧  ⎿  · Which checks should be enabled? → lint, test, format⟦/⟧` |
 | In a multiple-choice card Submit takes no number, Chat about this is 5. | ✅ | `line 37, col 5:   5. Chat about this` |
 | The raw tool name ask_question does not show | ✅ | `no raw tool name` |
 
