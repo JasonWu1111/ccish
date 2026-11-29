@@ -60,9 +60,9 @@ UI actions (send / interrupt / approve / switch mode …) → session controller
 | `src/integrations/terminal/` | Terminal title (OSC 0); desktop notifications (a permission request waiting, no input after a turn) | The title is written in every terminal; notifications only in iTerm2 (OSC 9) and Ghostty (OSC 777) |
 | `src/index.ts`, `src/testing/index.ts`, `src/cli/launch.ts` | The library entries `ccish`, `ccish/testing` and `ccish/launch`: `run(argv, { agents })` and the profile types; replaying recorded sessions in a profile's tests; starting a command with a new enough Node.js | Public API: breaking changes need a new major version (minor while 0.x) |
 | `src/testing/` | Tools for replaying fixtures in tests | Used only by tests |
-| `scripts/` | `record-acp.ts` (record protocol sessions), `fixture-sanitize.ts` (scrub recordings), `capture-claude/` (measure Claude Code's interface), `e2e/` (end-to-end acceptance) | |
+| `scripts/` | `record-acp.ts` (record protocol sessions), `fixture-sanitize.ts` (scrub recordings), `capture-claude/` (measure Claude Code's interface), `e2e/` (end-to-end acceptance), `demo/` (record the README demos: `npx tsx scripts/demo/record.ts [scenario ...]`, rendered with agg; agy and ccish run behind `masked.mjs`, which hides email addresses, the home directory and the user name) | Demos use agent quota; re-record them when the interface they show changes |
 | `fixtures/<agent>/` | Recorded protocol sessions for replay tests | See "Testing" |
-| `docs/` | The interface style specification; acceptance reports under `acceptance/` | |
+| `docs/` | The interface style specification; acceptance reports under `acceptance/`; the README's demo GIFs under `assets/` | |
 | `captures/` | Recordings and frame files from interface measurements | Not committed |
 
 ### Extending with more agents
@@ -213,7 +213,7 @@ pnpm accept:agy [scenario ...]      build, then drive ccish agy in a pseudo-term
 pnpm monkey [--seeds 1-8 --steps 150 --agent fake|real]   random simulation: random input drives ccish agy, checking the screen at every step
 ```
 
-Before committing, run `pnpm typecheck && pnpm lint && pnpm test`.
+Before committing, run `pnpm typecheck && pnpm lint && pnpm test`. A pull request describes the behavior before and after the change, under separate headings ([CONTRIBUTING.md](CONTRIBUTING.md), `.github/pull_request_template.md`); with no change a user can see or rely on, it says "No behavior change" and why.
 
 ## Testing
 
