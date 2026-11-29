@@ -1,0 +1,78 @@
+import { execFileSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+import { imagePathFromPaste, readImageFile } from "./clipboard.ts";
+import { projectFiles, resolveMentions, withDirectories } from "./files.ts";
+
+function project(): string {
+  const dir = mkdtempSync(join(tmpdir(), "ccish-files-"));
+  mkdirSync(join(dir, "src/utils"), { recursive: true });
+  mkdirSync(join(dir, "node_modules/x"), { recursive: true });
+  writeFileSync(join(dir, "src/app.ts"), "a\nb\nc\n");
+  writeFileSync(join(dir, "src/utils/strings.ts"), "x");
+  writeFileSync(join(dir, "node_modules/x/index.js"), "");
+  writeFileSync(join(dir, "My Shot.png"), Buffer.from([0x89, 0x50, 0x4e, 0x47]));
+  return dir;
+}
+
+describe("imagePathFromPaste", () => {
+  const dir = project();
+
+  it("recognises a dragged image file in the ways terminals paste it", () => {
+    const absolute = join(dir, "My Shot.png");
+    expect(imagePathFromPaste(absolute.replace(" ", "\\ "), dir)).toBe(absolute);
+    expect(imagePathFromPaste(`'${absolute}'`, dir)).toBe(absolute);
+    expect(imagePathFromPaste(`"${absolute}"\n`, dir)).toBe(absolute);
+    expect(imagePathFromPaste(`file://${encodeURI(absolute)}`, dir)).toBe(absolute);
+    expect(imagePathFromPaste("My\\ Shot.png", dir)).toBe(absolute);
+  });
+
+  it("leaves other pastes as text", () => {
+    expect(imagePathFromPaste(join(dir, "src/app.ts"), dir)).toBeUndefined();
+    expect(imagePathFromPaste(join(dir, "missing.png"), dir)).toBeUndefined();
+    expect(imagePathFromPaste(`${join(dir, "My Shot.png")}\nmore`, dir)).toBeUndefined();
+  });
+
+  it("reads the image with its type", () => {
+    expect(readImageFile(join(dir, "My Shot.png"))).toEqual({ mimeType: "image/png", data: "iVBORw==" });
+  });
+});
+
+describe("project files", () => {
+  it("adds every directory of the listed files", () => {
+    expect(withDirectories(["src/utils/a.ts", "README.md"])).toEqual([
+      "src/",
+      "src/utils/",
+      "README.md",
+      "src/utils/a.ts",
+    ]);
+  });
+
+  it("uses git's view of a repository and skips dependency folders elsewhere", async () => {
+    const plain = project();
+    expect(await projectFiles(plain)()).toEqual([
+      "src/",
+      "src/utils/",
+      "My Shot.png",
+      "src/app.ts",
+      "src/utils/strings.ts",
+    ]);
+    const repo = project();
+    writeFileSync(join(repo, ".gitignore"), "src/utils/\n");
+    execFileSync("git", ["init", "-q"], { cwd: repo });
+    const listed = await projectFiles(repo)();
+    expect(listed).toContain("src/app.ts");
+    expect(listed).toContain(".gitignore");
+    expect(listed).not.toContain("src/utils/strings.ts");
+  });
+
+  it("resolves @ words to files and directories, ignoring trailing punctuation and missing paths", () => {
+    const dir = project();
+    expect(resolveMentions(["src/app.ts，", "src/utils/", "nope.ts", "src/app.ts"], dir)).toEqual([
+      { path: join(dir, "src/app.ts"), label: "src/app.ts", directory: false, lines: 3 },
+      { path: join(dir, "src/utils"), label: "src/utils/", directory: true },
+    ]);
+  });
+});

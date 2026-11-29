@@ -1,0 +1,97 @@
+{
+  "name": "ccish",
+  "version": "0.1.0",
+  "description": "Use agent CLIs such as the Google Antigravity CLI with a Claude Code style terminal interface, over the Agent Client Protocol",
+  "license": "MIT",
+  "author": "JasonWu1111",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/JasonWu1111/ccish.git"
+  },
+  "homepage": "https://github.com/JasonWu1111/ccish#readme",
+  "bugs": "https://github.com/JasonWu1111/ccish/issues",
+  "keywords": [
+    "acp",
+    "agent-client-protocol",
+    "agent",
+    "cli",
+    "terminal",
+    "tui",
+    "antigravity",
+    "ink"
+  ],
+  "type": "module",
+  "bin": {
+    "ccish": "dist/ccish.js"
+  },
+  "exports": {
+    ".": {
+      "development": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./testing": {
+      "development": "./src/testing/index.ts",
+      "types": "./dist/testing.d.ts",
+      "import": "./dist/testing.js"
+    },
+    "./launch": {
+      "development": "./src/cli/launch.ts",
+      "types": "./dist/launch.d.ts",
+      "import": "./dist/launch.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist",
+    "scripts/fix-node-pty.mjs"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "packageManager": "pnpm@10.30.3",
+  "scripts": {
+    "dev": "tsx src/cli/main.ts",
+    "build": "tsup && rollup -c rollup.dts.config.mjs",
+    "test": "vitest run",
+    "typecheck": "tsc -p tsconfig.json",
+    "lint": "biome check .",
+    "format": "biome format --write .",
+    "postinstall": "node scripts/fix-node-pty.mjs",
+    "capture:claude": "tsx scripts/capture-claude/run.ts",
+    "analyze:claude": "tsx scripts/capture-claude/analyze.ts",
+    "accept:agy": "pnpm build && tsx scripts/e2e/acceptance.ts",
+    "monkey": "pnpm build && tsx scripts/e2e/monkey.ts"
+  },
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "esbuild",
+      "node-pty"
+    ]
+  },
+  "dependencies": {
+    "@agentclientprotocol/sdk": "2.12.0",
+    "diff": "^9.0.0",
+    "highlight.js": "^11.12.0",
+    "ink": "^8.0.0",
+    "marked": "^18.3.0",
+    "node-pty": "^1.1.0",
+    "react": "^19.3.1",
+    "string-width": "^9.0.0",
+    "wrap-ansi": "^10.0.2"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "^2.6.9",
+    "@types/node": "^26.6.11",
+    "@types/react": "^19.3.3",
+    "@typescript/typescript6": "^6.0.2",
+    "@xterm/headless": "^6.0.0",
+    "ink-testing-library": "^4.0.0",
+    "rollup": "^4.68.9",
+    "rollup-plugin-dts": "^6.5.1",
+    "tsup": "^9.0.0",
+    "tsx": "^4.23.15",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
+  }
+}
