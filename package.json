@@ -26,17 +26,17 @@
   },
   "exports": {
     ".": {
-      "development": "./src/index.ts",
+      "ccish-source": "./src/index.ts",
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
     },
     "./testing": {
-      "development": "./src/testing/index.ts",
+      "ccish-source": "./src/testing/index.ts",
       "types": "./dist/testing.d.ts",
       "import": "./dist/testing.js"
     },
     "./launch": {
-      "development": "./src/cli/launch.ts",
+      "ccish-source": "./src/cli/launch.ts",
       "types": "./dist/launch.d.ts",
       "import": "./dist/launch.js"
     },
