@@ -35,11 +35,14 @@ const { values, positionals } = parseArgs({
   },
 });
 
+/** The /help line that introduces the agent's own-interface commands, whichever kinds the agent has. */
+const NATIVE_HELP_HEADING = /^ +(?:Run by .+ and shown here:|Opened in .+'s own interface)/u;
+
 const TARGETS: Record<string, Target> = {
   agy: {
     id: "agy",
     name: "Antigravity",
-    model: { value: "gemini-3.8-flash", name: "Gemini 3.8 Flash" },
+    model: { value: "gemini-4-hydrogen", name: "Gemini 4 Hydrogen" },
     modeCycle: [
       { text: "⏵⏵ accept edits on", role: "mode.acceptEdits" },
       { text: "⏵⏵ auto mode on", role: "mode.auto" },
@@ -673,9 +676,9 @@ const scenarios: Scenario[] = [
         ),
         check(
           T.nativeCommands ? "/help lists commands, native commands and keys" : "/help lists commands and keys",
-          (!T.nativeCommands || find(frames.get("help"), /\/usage/u) !== undefined) &&
+          (!T.nativeCommands || find(frames.get("help"), NATIVE_HELP_HEADING) !== undefined) &&
             find(frames.get("help"), /^ +Keys$/u) !== undefined,
-          show(find(frames.get("help"), /Opened in|Keys/u)),
+          show(find(frames.get("help"), T.nativeCommands ? NATIVE_HELP_HEADING : /^ +Keys$/u)),
         ),
         check(
           "/clear starts a new session",
