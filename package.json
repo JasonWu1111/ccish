@@ -1,6 +1,6 @@
 {
   "name": "ccish",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Use agent CLIs such as the Google Antigravity CLI with a Claude Code style terminal interface, over the Agent Client Protocol",
   "license": "MIT",
   "author": "JasonWu1111",
