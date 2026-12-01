@@ -259,6 +259,28 @@ export const SCENARIOS: Scenario[] = [
     },
   },
   {
+    // The /model picker: the name and description columns, the current model's mark, moving the selection,
+    // and a narrow terminal, where the description column has less room.
+    name: "model-picker",
+    model: haiku,
+    async run(session) {
+      await waitReady(session);
+      await step(session, "picker", async () => {
+        await session.type("/model");
+        await sleep(400);
+        session.key("enter");
+      });
+      await step(session, "picker-down", () => session.key("down"));
+      await step(session, "picker-down-2", () => session.key("down"));
+      session.resize(64, 40);
+      await session.waitQuiet(1200, 15_000);
+      session.mark("picker-narrow");
+      session.resize(100, 40);
+      await session.waitQuiet(1200, 15_000);
+      await step(session, "picker-escape", () => session.key("escape"));
+    },
+  },
+  {
     name: "steering",
     model: haiku,
     permissionMode: "bypassPermissions",

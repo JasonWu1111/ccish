@@ -15,6 +15,7 @@ import { modeStyleFor } from "../ui/render.ts";
 import tokens from "../ui/style-tokens.json" with { type: "json" };
 import { colorEnabled, createPainter } from "../ui/theme.ts";
 import { imagePathFromPaste, readClipboardImage, readClipboardText, readImageFile } from "./clipboard.ts";
+import { readConfigNotes } from "./config-notes.ts";
 import { type PrintedCommand, SessionController } from "./controller.ts";
 import { projectFiles, resolveMentions } from "./files.ts";
 import { formatProbeFailure } from "./format.ts";
@@ -323,6 +324,12 @@ async function runOnce(
     resolveMentions: (text) => resolveMentions(mentionWords(text), options.cwd),
     onActivity: () => idle?.activity(),
     runPrinted: (command, signal) => runPrinted(profile, detection.path as string, options.cwd, command, signal),
+    ...(profile.configNotes
+      ? {
+          readOptionNotes: (category: string) =>
+            readConfigNotes(profile, category, { executable: detection.path as string, cwd: options.cwd, logFile }),
+        }
+      : {}),
     ...(profile.native?.rename && capabilities.sessions.list
       ? {
           renameSession: (name: string, signal: AbortSignal) =>

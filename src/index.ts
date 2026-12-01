@@ -12,7 +12,14 @@ export type {
 } from "./agents/types.ts";
 export { type RunOptions, run } from "./cli/run.ts";
 export type { Capabilities } from "./core/capabilities.ts";
-export type { AgentEvent, SessionSummary, ToolCallFields } from "./core/events.ts";
+export type {
+  AgentEvent,
+  ConfigOption,
+  ConfigValue,
+  ConfigValueNote,
+  SessionSummary,
+  ToolCallFields,
+} from "./core/events.ts";
 export { flag, isRecord, type JsonRecord, pick } from "./core/json.ts";
 export type { Attachment } from "./core/prompt.ts";
 export type { ToolItem, Transcript } from "./core/transcript.ts";

@@ -167,6 +167,44 @@ describe("SessionController", () => {
     await controller.clearSession("/clear");
     expect(fake.calls).toEqual(["new"]);
   });
+
+  it("replaces config value notes with fresh ones, keeping the rest when a read fails", async () => {
+    const controller = new SessionController();
+    controller.dispatch({
+      type: "session_ready",
+      sessionId: "s",
+      config: [
+        {
+          id: "model",
+          name: "Model",
+          category: "model",
+          currentValue: "fast",
+          values: [
+            { value: "fast", name: "Fast", note: { text: "load 30%" } },
+            { value: "slow", name: "Slow", note: { text: "load 90%" } },
+          ],
+        },
+        { id: "effort", name: "Effort", category: "thought_level", values: [{ value: "low", name: "Low" }] },
+      ],
+    });
+    const categories: string[] = [];
+    await controller.refreshOptionNotes("model", async (category) => {
+      categories.push(category);
+      return { fast: { text: "load 120%", tone: "warning" } };
+    });
+    expect(categories).toEqual(["model"]);
+    const values = () => controller.getState().transcript.config.find((option) => option.id === "model")?.values;
+    expect(values()).toEqual([
+      { value: "fast", name: "Fast", note: { text: "load 120%", tone: "warning" } },
+      { value: "slow", name: "Slow", note: { text: "load 90%" } },
+    ]);
+    await controller.refreshOptionNotes("model", async () => {
+      throw new Error("offline");
+    });
+    await controller.refreshOptionNotes("model", async () => undefined);
+    expect(values()?.[0]?.note).toEqual({ text: "load 120%", tone: "warning" });
+    expect(controller.getState().transcript.config[1]?.values).toEqual([{ value: "low", name: "Low" }]);
+  });
 });
 
 function fakeShell() {

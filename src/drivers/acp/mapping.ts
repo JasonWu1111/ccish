@@ -3,6 +3,7 @@ import type {
   AgentEvent,
   AvailableCommand,
   ConfigOption,
+  ConfigValue,
   PermissionOption,
   PermissionOptionKind,
   PlanEntry,
@@ -144,9 +145,19 @@ export function configOptions(value: unknown): ConfigOption[] {
     const id = str(pick(entry, "id"));
     if (!id) return [];
     const values = Array.isArray(pick(entry, "options"))
-      ? (pick(entry, "options") as unknown[]).flatMap((option) => {
+      ? (pick(entry, "options") as unknown[]).flatMap((option): ConfigValue[] => {
           const value = str(pick(option, "value"));
-          return value ? [{ value, name: str(pick(option, "name")) ?? value }] : [];
+          if (!value) return [];
+          const description = str(pick(option, "description"));
+          const meta = pick(option, "_meta");
+          return [
+            {
+              value,
+              name: str(pick(option, "name")) ?? value,
+              ...(description ? { description } : {}),
+              ...(isRecord(meta) ? { meta } : {}),
+            },
+          ];
         })
       : [];
     const category = str(pick(entry, "category"));

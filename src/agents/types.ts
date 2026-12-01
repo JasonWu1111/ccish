@@ -1,5 +1,5 @@
 import type { Capabilities } from "../core/capabilities.ts";
-import type { AgentEvent } from "../core/events.ts";
+import type { AgentEvent, ConfigValueNote } from "../core/events.ts";
 
 /** How a session mode is presented, using the Claude Code mode styles. */
 export type ModeStyle = "manual" | "acceptEdits" | "auto" | "plan" | "bypass";
@@ -69,6 +69,19 @@ export interface AgentProfile {
      * out of sight (`/rename`). ccish checks the new name in the session list afterwards.
      */
     rename?(name: string): string[];
+  };
+  /**
+   * Fresh notes for the values of one config option, read each time its picker opens, for data the
+   * session's copy holds only as it was when the session started (such as how busy each model is).
+   * ccish runs the agent's executable with `args`, outside the session, and gives `parse` what it
+   * printed to standard output; values `parse` leaves out keep the notes they had.
+   */
+  configNotes?: {
+    /** The ACP config category the notes are for, such as `model`. */
+    category: string;
+    args: readonly string[];
+    /** Value → note; throws or returns nothing when the output is not what was expected. */
+    parse(output: string): Readonly<Record<string, ConfigValueNote>> | undefined;
   };
   /** The agent's own mark, drawn at the top of the transcript where Claude Code draws its logo. */
   logo?: readonly LogoRow[];
