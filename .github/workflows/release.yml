@@ -1,0 +1,101 @@
+name: Release
+
+# Publishes the version in package.json when npm does not have it yet, then tags it and creates its
+# GitHub release with the notes from CHANGELOG.md. npm trusts this workflow file of this repository
+# (trusted publishing over OIDC), so no npm token is stored here and no one-time password is asked:
+# renaming this file or the repository requires updating the trusted publisher on npmjs.com.
+
+on:
+  push:
+    branches: [main]
+    paths: [package.json]
+  # Runs the same checks by hand, such as to finish a release whose last steps failed.
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # the version tag and the GitHub release
+      id-token: write # npm trusted publishing
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      # Trusted publishing needs npm 11.5.1 or newer.
+      - run: npm install -g npm@11
+
+      - name: What to release
+        id: plan
+        run: |
+          version=$(node -p 'require("./package.json").version')
+          published=$(npm view "ccish@$version" version --registry https://registry.npmjs.org/ 2>/dev/null || true)
+          publish=$([ "$published" = "$version" ] && echo false || echo true)
+          release=$(gh release view "v$version" --json tagName >/dev/null 2>&1 && echo false || echo true)
+          case "$version" in *-*) tag=next ;; *) tag=latest ;; esac
+          {
+            echo "version=$version"
+            echo "publish=$publish"
+            echo "release=$release"
+            echo "tag=$tag"
+          } >> "$GITHUB_OUTPUT"
+          echo "ccish $version: publish to npm $publish, GitHub release $release" >> "$GITHUB_STEP_SUMMARY"
+
+      - if: steps.plan.outputs.publish == 'true' || steps.plan.outputs.release == 'true'
+        run: pnpm install --frozen-lockfile
+
+      # Before publishing, so a version without notes is never published.
+      - name: Release notes
+        if: steps.plan.outputs.publish == 'true' || steps.plan.outputs.release == 'true'
+        env:
+          VERSION: ${{ steps.plan.outputs.version }}
+        run: |
+          previous=$(git describe --tags --abbrev=0 --match 'v*' --exclude "v$VERSION" HEAD 2>/dev/null || true)
+          pnpm exec tsx scripts/release-notes.ts "$VERSION" ${previous:+"$previous"} > "$RUNNER_TEMP/notes.md"
+          cat "$RUNNER_TEMP/notes.md" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Check and build
+        if: steps.plan.outputs.publish == 'true'
+        run: |
+          pnpm typecheck
+          pnpm lint
+          pnpm test
+          pnpm build
+          npm pack --dry-run
+
+      - name: Publish to npm
+        if: steps.plan.outputs.publish == 'true'
+        run: npm publish --tag "${{ steps.plan.outputs.tag }}"
+
+      # Reached only when npm has the version: published above, or before this run.
+      - name: Tag and GitHub release
+        if: steps.plan.outputs.release == 'true'
+        env:
+          VERSION: ${{ steps.plan.outputs.version }}
+          PRERELEASE: ${{ steps.plan.outputs.tag == 'next' }}
+        run: |
+          if ! git rev-parse -q --verify "refs/tags/v$VERSION" >/dev/null; then
+            git -c user.name="github-actions[bot]" \
+              -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+              tag -a "v$VERSION" -m "ccish $VERSION" "$GITHUB_SHA"
+            git push origin "v$VERSION"
+          fi
+          flags=()
+          if [ "$PRERELEASE" = "true" ]; then flags+=(--prerelease); fi
+          gh release create "v$VERSION" --verify-tag --title "ccish $VERSION" \
+            --notes-file "$RUNNER_TEMP/notes.md" "${flags[@]}"

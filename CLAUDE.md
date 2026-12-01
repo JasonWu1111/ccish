@@ -214,6 +214,8 @@ pnpm accept:agy [scenario ...]      build, then drive ccish agy in a pseudo-term
 pnpm monkey [--seeds 1-8 --steps 150 --agent fake|real]   random simulation: random input drives ccish agy, checking the screen at every step
 ```
 
+Releasing: one commit `chore: release <version>` on `main` sets the version in `package.json` and adds its notes to `CHANGELOG.md` under `## <version>`; pushing it is the release. `.github/workflows/release.yml` then checks, builds and publishes to npm through trusted publishing (no npm token; npm trusts that workflow file, so renaming it requires updating the trusted publisher on npmjs.com), tags `v<version>` and creates the GitHub release from the changelog section (`scripts/release-notes.ts`). A version with a hyphen goes to the `next` dist-tag. Details in CONTRIBUTING.md, "Releasing".
+
 Before committing, run `pnpm typecheck && pnpm lint && pnpm test`. A pull request describes the behavior before and after the change, under separate headings ([CONTRIBUTING.md](CONTRIBUTING.md), `.github/pull_request_template.md`); with no change a user can see or rely on, it says "No behavior change" and why.
 
 ## Testing

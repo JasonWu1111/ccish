@@ -103,6 +103,15 @@ Every pull request describes **the behavior before and after the change**, under
 
 Also say how you checked the change: the commands you ran, and which acceptance scenarios against which agent version. Keep a pull request to one change; separate refactors from behavior changes.
 
+## Releasing
+
+A release is one commit on `main`, `chore: release <version>`, that sets the new version in `package.json` and adds its notes to [CHANGELOG.md](CHANGELOG.md) under `## <version>`. Pushing it is the release: the [release workflow](.github/workflows/release.yml) sees a version npm does not have yet, checks and builds it, publishes it to npm, tags it `v<version>` and creates the GitHub release from the changelog section.
+
+- A version with a hyphen, such as `0.2.0-beta.1`, is published under the `next` dist-tag and marked as a prerelease; others go to `latest`.
+- `pnpm test` fails when `CHANGELOG.md` has no section for the version in `package.json`, so a release commit without notes fails CI and the workflow stops before publishing.
+- npm accepts the package only from this workflow, through [trusted publishing](https://docs.npmjs.com/trusted-publishers): no npm token is stored in the repository. Renaming the workflow file or the repository requires updating the trusted publisher on npmjs.com.
+- When a step after publishing fails, run the workflow again from the Actions tab (Run workflow, on `main`): it skips what is done and finishes the tag and the release.
+
 ## Reporting a bug
 
 Please include:

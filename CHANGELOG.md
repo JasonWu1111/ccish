@@ -1,0 +1,41 @@
+# Changelog
+
+Each section is the notes of one release, as published on its [GitHub release](https://github.com/JasonWu1111/ccish/releases). The commit that sets a new version in `package.json` adds its section here: a first paragraph that sums the release up, then `### Added`, `### Changed` or `### Fixed` lists. The release workflow adds the install command and the link to the changes.
+
+## 0.1.2
+
+Model descriptions and agent notes in the `/model` picker.
+
+### Changed
+
+- **The `/model` picker follows Claude Code's layout.** Titles, the selection mark and the hint sit at the second column, numbers at the fourth, and names line up from the eighth; the current model's name and its ✔ are green, and the hint is italic. `/effort` uses the same picker.
+
+### Added
+
+- **Descriptions and notes in the picker.** When the agent describes its models, the descriptions show in a column after the names and wrap within it. A profile can add a note after each one, such as how busy a model is right now, in yellow when it is a warning. In a narrow terminal the descriptions go under the names.
+- **For distributions:** `AgentProfile.configNotes` names a command of the agent's executable that prints fresh notes for one config category. ccish runs it each time that option's picker opens, outside the session, so data the session only holds as it was at its start (such as how busy each model is) stays current. The `ConfigOption`, `ConfigValue` and `ConfigValueNote` types are exported.
+
+## 0.1.1
+
+A fix for answering the agent's questions.
+
+### Fixed
+
+- **Type your answer right in the question card.** The `Type something` row is now a one-line field, as in Claude Code: select it and type, digits included, then press Enter. The terminal cursor sits in the row, so an input method's candidates follow it, and the input box's editing keys work there. In a multiple-choice question, typing ticks the row and the typed answer is sent after the ticked options. Before, characters typed on that row were dropped, and the answer went in the input box after pressing Enter.
+- The question card's footer wraps in a terminal narrower than it, instead of running past the edge.
+
+## 0.1.0
+
+The first release: Claude Code's look and feel for Google's Antigravity CLI.
+
+### Highlights
+
+- A Claude Code style terminal interface for `agy`, built from measurements of the real Claude Code: the welcome area, tool calls, collapsed read summaries, inline diffs, folded command output, task lists, the status line and the end-of-turn line.
+- Permission prompts with diffs; nothing is ever approved for you.
+- The same keys: `/` command menu, `@` file mentions, `!` shell mode, Ctrl+R history search, Shift+Tab modes, Ctrl+O expand, Esc interrupt.
+- Built-in commands: `/model`, `/effort`, `/clear`, `/resume`, `/rename`, `/add-dir`, `/copy`, `/diff`, `/tasks`, `/context`, `/help`.
+- Sessions: a searchable `--resume` list, `--continue`, `/rename` synced to the agent, and the resume command on exit.
+- The terminal tab title follows the session; desktop notifications in iTerm2 and Ghostty; status events in Warp; the kitty keyboard protocol for Shift/Option+Enter.
+- A library API (`ccish`, `ccish/testing`, `ccish/launch`) to run ccish with more agents.
+
+Requires Node.js 22 or newer and Antigravity CLI 1.5.18 or newer, installed and signed in.
