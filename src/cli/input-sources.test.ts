@@ -1,10 +1,10 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { imagePathFromPaste, readImageFile } from "./clipboard.ts";
-import { projectFiles, resolveMentions, withDirectories } from "./files.ts";
+import { directoryEntries, projectFiles, resolveMentions, withDirectories } from "./files.ts";
 
 function project(): string {
   const dir = mkdtempSync(join(tmpdir(), "ccish-files-"));
@@ -66,6 +66,25 @@ describe("project files", () => {
     expect(listed).toContain("src/app.ts");
     expect(listed).toContain(".gitignore");
     expect(listed).not.toContain("src/utils/strings.ts");
+  });
+
+  it("lists a directory named by a path outside the project, relative to it or from ~/", async () => {
+    const dir = project();
+    const inside = join(dir, "src");
+    symlinkSync(join(dir, "src/utils"), join(dir, "linked"));
+    const list = directoryEntries(inside);
+    expect([...(await list("../"))].sort()).toEqual(["My Shot.png", "linked/", "node_modules/", "src/"]);
+    expect(await list(`${dir}/src/utils/`)).toEqual(["strings.ts"]);
+    expect(await list("../missing/")).toEqual([]);
+    const home = await directoryEntries(dir)("~/");
+    expect(home.length).toBeGreaterThan(0);
+  });
+
+  it("resolves @ words outside the project", () => {
+    const dir = project();
+    expect(resolveMentions(["../app.ts"], join(dir, "src/utils"))).toEqual([
+      { path: join(dir, "src/app.ts"), label: "../app.ts", directory: false, lines: 3 },
+    ]);
   });
 
   it("resolves @ words to files and directories, ignoring trailing punctuation and missing paths", () => {

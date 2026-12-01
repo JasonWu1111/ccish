@@ -539,6 +539,16 @@ describe("renderMentionMenu", () => {
     expect(chosen).toContain(fg("#b1b9f9"));
   });
 
+  it("shows a directory's entries without +", () => {
+    const rows = renderMentionMenu(["../lib/", "../notes.md"], 0, 60, false);
+    expect(plain(rows)).toEqual(["  ❯ ../lib/", "    ../notes.md"]);
+    expect(rows).toContain(fg("#b1b9f9"));
+    const path = `/${"deep/".repeat(20)}final-name.md`;
+    const [row = ""] = plain(renderMentionMenu([path], 0, 50, false));
+    expect(visibleWidth(row)).toBeLessThanOrEqual(50);
+    expect(row.endsWith("…/final-name.md")).toBe(true);
+  });
+
   it("shortens long paths in the middle so the file name stays", () => {
     const path = `${"deep/".repeat(20)}final-name.md`;
     const [row = ""] = plain(renderMentionMenu([path], -1, 50));

@@ -9,6 +9,7 @@ export interface MentionToken {
 }
 
 const MENU_ROWS = tokens.input.mentionRows;
+const PATH_ROWS = tokens.input.mentionPathRows;
 
 /** Characters that end a word before or after `@`: whitespace and full-width punctuation such as `？`. */
 const BOUNDARY = /[\s\u3000-\u303f\uff00-\uffef]/u;
@@ -80,13 +81,56 @@ export function suggestPaths(paths: readonly string[], query: string, limit = ME
   return scored.slice(0, limit).map((entry) => entry.path);
 }
 
-/** Replaces the `@` word with the chosen path and a space, leaving the cursor after the space. */
-export function acceptMention(value: string, token: MentionToken, path: string): { value: string; cursor: number } {
+/** An `@` query that names a directory by path: what comes before its last `/`, and the start of a name after it. */
+export interface PathQuery {
+  /** As typed, ending in `/`: such as `../`, `~/notes/` or `/`. */
+  directory: string;
+  prefix: string;
+}
+
+/**
+ * The directory an `@` query browses: a query starting with `/`, `~/`, `./` or `../` lists that directory's
+ * entries, wherever it is, instead of matching the project's files.
+ */
+export function pathQuery(query: string): PathQuery | undefined {
+  if (!/^(?:\/|~\/|\.\.?\/)/u.test(query)) return undefined;
+  const cut = query.lastIndexOf("/") + 1;
+  return { directory: query.slice(0, cut), prefix: query.slice(cut) };
+}
+
+/**
+ * Entries of the browsed directory offered for a path query: names starting with the typed prefix (case
+ * ignored), hidden ones left out, directories (ending in `/`) before files, each in name order. Each is
+ * the path to insert: the typed directory and the name, without a leading `./`.
+ */
+export function suggestEntries(entries: readonly string[], query: PathQuery, limit = PATH_ROWS): string[] {
+  const wanted = query.prefix.toLowerCase();
+  const base = query.directory.startsWith("./") ? query.directory.slice(2) : query.directory;
+  return entries
+    .filter((name) => !name.startsWith(".") && name.toLowerCase().startsWith(wanted))
+    .sort(
+      (a, b) =>
+        Number(!a.endsWith("/")) - Number(!b.endsWith("/")) || a.localeCompare(b, undefined, { sensitivity: "base" }),
+    )
+    .slice(0, limit)
+    .map((name) => base + name);
+}
+
+/**
+ * Replaces the `@` word with the chosen path, leaving the cursor after it. A space follows the path unless
+ * `space` is false, as for a directory that is being browsed into.
+ */
+export function acceptMention(
+  value: string,
+  token: MentionToken,
+  path: string,
+  space = true,
+): { value: string; cursor: number } {
   const list = [...value];
-  const inserted = [..."@", ...path, " "];
+  const inserted = [..."@", ...path, ...(space ? " " : "")];
   const rest = list.slice(token.end);
   // A space already after the word is reused.
-  if (rest[0] === " ") rest.shift();
+  if (space && rest[0] === " ") rest.shift();
   const next = [...list.slice(0, token.start), ...inserted, ...rest];
   return { value: next.join(""), cursor: token.start + inserted.length };
 }

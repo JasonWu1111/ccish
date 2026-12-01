@@ -125,6 +125,7 @@
     "queuedHint": "Queued · ctrl+x ctrl+s to send now",
     "queuedPlaceholder": "Press up to edit queued messages",
     "mentionRows": 15,
+    "mentionPathRows": 10,
     "imagePlaceholder": "[Image #{n}]",
     "historySearch": "search prompts: {query}",
     "historyNoMatch": "no matching prompt: {query}"

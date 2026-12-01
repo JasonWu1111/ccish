@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { writeFileSync } from "node:fs";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { clipboard } from "../macos-clipboard.ts";
 import { solidPng } from "../solid-png.ts";
@@ -164,6 +164,67 @@ export const SCENARIOS: Scenario[] = [
       await sleep(1500);
       await untilQuiet(session);
       session.mark("sent-after-punct");
+    },
+  },
+  {
+    // `@` paths outside the project: relative to the parent, the home directory and the root, and what
+    // accepting a directory or a file there does. A sibling directory with known files sits next to the
+    // workspace.
+    name: "at-mention-outside",
+    model: haiku,
+    files: MENTION_FILES,
+    async run(session) {
+      const outside = join(WORKSPACE_DIR, "..", "capture-outside");
+      rmSync(outside, { recursive: true, force: true });
+      mkdirSync(join(outside, "lib"), { recursive: true });
+      writeFileSync(join(outside, "notes.md"), "# Notes\n");
+      writeFileSync(join(outside, "lib", "util.ts"), "export const one = 1;\n");
+      writeFileSync(join(outside, ".hidden"), "secret\n");
+      try {
+        await waitReady(session);
+        const clear = async () => {
+          session.key("ctrl-c");
+          await session.waitQuiet(400, 5000);
+        };
+        await step(session, "at-parent", () => session.type("@../"));
+        await step(session, "at-parent-prefix", () => session.type("capture-o"));
+        await step(session, "at-parent-down", () => session.key("down"));
+        await step(session, "at-parent-tab", () => session.key("tab"));
+        await step(session, "at-outside-prefix", () => session.type("no"));
+        await step(session, "at-outside-tab", () => session.key("tab"));
+        await clear();
+        await step(session, "at-outside-middle", () => session.type("@../capture-outside/ote"));
+        await clear();
+        await step(session, "at-outside-hidden", () => session.type("@../capture-outside/."));
+        await clear();
+        await step(session, "at-outside-none", () => session.type("@../capture-outside/zz"));
+        await clear();
+        await step(session, "at-dotdot", () => session.type("@.."));
+        await clear();
+        await step(session, "at-dot", () => session.type("@./"));
+        await clear();
+        await step(session, "at-home", () => session.type("@~/"));
+        await clear();
+        await step(session, "at-root", () => session.type("@/"));
+        await clear();
+        await step(session, "at-absolute", () => session.type(`@${outside}/`));
+        await clear();
+        await step(session, "at-case", () => session.type("@../CAPTURE-O"));
+        await clear();
+        await step(session, "at-tilde", () => session.type("@~"));
+        await clear();
+        await step(session, "at-dot-tab", () => session.type("@./"));
+        await step(session, "at-dot-tab-accepted", () => session.key("tab"));
+        await clear();
+        await step(session, "at-enter-dir", () => session.type("look at @../capture-outside/"));
+        await step(session, "at-enter-dir-down", () => session.key("down"));
+        await step(session, "at-enter-dir-down2", () => session.key("down"));
+        await step(session, "at-enter-dir-accepted", () => session.key("enter"));
+        await step(session, "at-enter-dir-escape", () => session.key("escape"));
+        await clear();
+      } finally {
+        rmSync(outside, { recursive: true, force: true });
+      }
     },
   },
   {

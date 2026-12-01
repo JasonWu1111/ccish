@@ -1,5 +1,6 @@
 import { execFile } from "node:child_process";
 import { readdirSync, readFileSync, statSync } from "node:fs";
+import { readdir, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { isAbsolute, join, resolve } from "node:path";
 import type { PromptMention } from "../core/prompt.ts";
@@ -73,6 +74,38 @@ export function projectFiles(cwd: string): () => Promise<readonly string[]> {
   };
 }
 
+/** A path as typed in an `@` mention: `~/` is the home directory, relative paths start at `cwd`. */
+function expandPath(typed: string, cwd: string): string {
+  const expanded = typed.startsWith("~/") ? join(homedir(), typed.slice(2)) : typed;
+  return isAbsolute(expanded) ? expanded : resolve(cwd, expanded);
+}
+
+/**
+ * The entry names of a directory an `@` path names, for browsing outside the project; directories, and
+ * links to them, end in `/`. A directory that cannot be read has no entries.
+ */
+export function directoryEntries(cwd: string): (directory: string) => Promise<readonly string[]> {
+  return async (directory) => {
+    const path = expandPath(directory, cwd);
+    try {
+      const entries = await readdir(path, { withFileTypes: true });
+      return await Promise.all(
+        entries.map(async (entry) => {
+          const linkedDirectory =
+            entry.isSymbolicLink() &&
+            (await stat(join(path, entry.name)).then(
+              (target) => target.isDirectory(),
+              () => false,
+            ));
+          return entry.isDirectory() || linkedDirectory ? `${entry.name}/` : entry.name;
+        }),
+      );
+    } catch {
+      return [];
+    }
+  };
+}
+
 /** Punctuation that may follow a path in prose without being part of it. */
 const TRAILING = /[.,;:!?)\]}'"，。；：！？、）》」』]+$/u;
 
@@ -97,8 +130,7 @@ export function resolveMentions(words: readonly string[], cwd: string): PromptMe
   for (const word of words) {
     for (const label of new Set([word, word.replace(TRAILING, "")])) {
       if (!label) continue;
-      const expanded = label.startsWith("~/") ? join(homedir(), label.slice(2)) : label;
-      const path = isAbsolute(expanded) ? expanded : resolve(cwd, expanded);
+      const path = expandPath(label, cwd);
       let stats: import("node:fs").Stats;
       try {
         stats = statSync(path);

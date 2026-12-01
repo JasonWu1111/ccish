@@ -109,7 +109,8 @@ function read(state: TerminalState): Screen {
     picker: /Enter to confirm · Esc to cancel/u.test(text),
     card: /Enter to select · ↑\/↓ to navigate · Esc to cancel/u.test(text),
     menu: below.some((line) => /^ {2}(?:❯| ) \/\S/u.test(line.text)),
-    mention: below.some((line) => /^ {2}(?:❯| ) \+ /u.test(line.text)),
+    // Project files start with +; entries of a directory named by a path, as `../` lists them, do not.
+    mention: below.some((line) => /^ {2}(?:❯| ) (?:\+ |\.\.\/)/u.test(line.text)),
     searching: below.some((line) => /^ {2}(?:search prompts|no matching prompt): /u.test(line.text)),
     sessions: /Resume session/u.test(text) && /Esc to (?:close|clear)/u.test(text),
     panel:
@@ -255,8 +256,11 @@ const SLASH_COMMANDS = [
   "/rename",
   "/",
 ];
-/** Starts of paths in the monkey's project, for `@` mentions; the last matches nothing. */
-const MENTION_STARTS = ["", "src", "src/to", "READ", "pack", "tok", "zz-none"];
+/**
+ * Starts of paths for `@` mentions: in the monkey's project, and from its parent directory (the system's
+ * temporary directory, which holds the monkey's other directories); the last of each matches nothing.
+ */
+const MENTION_STARTS = ["", "src", "src/to", "READ", "pack", "tok", "zz-none", "../", "../ccish-monkey-", "../zz-none"];
 const BEHAVIOURS = real
   ? [""]
   : [

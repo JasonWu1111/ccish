@@ -2150,6 +2150,96 @@ const scenarios: Scenario[] = [
     },
   },
   {
+    name: "mention-outside",
+    title:
+      "@ paths outside the project: ../, ~/ and / list that directory, Tab or Enter opens a directory and takes a file",
+    files: MENTION_FILES,
+    async run() {
+      // A sibling of the workspace with known entries, one of them hidden.
+      const outside = join(WORKSPACE_DIR, "..", "capture-outside");
+      rmSync(outside, { recursive: true, force: true });
+      mkdirSync(join(outside, "lib"), { recursive: true });
+      writeFileSync(join(outside, "notes.md"), "# Notes\n");
+      writeFileSync(join(outside, "lib", "util.ts"), "export const one = 1;\n");
+      writeFileSync(join(outside, ".hidden"), "secret\n");
+      const session = start([]);
+      const clear = async () => {
+        session.key("ctrl-c");
+        await session.waitQuiet(400, 5000);
+      };
+      try {
+        await ready(session);
+        await step(session, "parent", () => session.type("@../capture-o"));
+        await step(session, "opened", () => session.key("tab"));
+        await step(session, "down", () => session.key("down"));
+        await step(session, "taken", () => session.key("enter"));
+        await clear();
+        await step(session, "home", () => session.type("@~/"));
+        await clear();
+        await step(session, "root", () => session.type("@/"));
+        await clear();
+        await step(session, "hidden", () => session.type("@../capture-outside/."));
+        await clear();
+      } finally {
+        await session.close();
+        rmSync(outside, { recursive: true, force: true });
+      }
+      const f = await framesOf(session);
+      const below = (frame: GridLine[] | undefined) => {
+        const box = inputBox(frame);
+        return screenOf(frame).filter((line) => box !== undefined && line.index > box.bottom.index);
+      };
+      const parentRow = find(f.get("parent"), /^ {2}(❯ \.\.\/capture-outside\/)$/u);
+      const openedRows = below(f.get("opened")).map((line) => line.text.replace(/\s+$/u, ""));
+      const downRow = find(f.get("down"), /^ {2}(❯ \.\.\/capture-outside\/notes\.md)$/u);
+      const taken = inputBox(f.get("taken"));
+      const homeRows = below(f.get("home")).filter((line) => /^ {2}(?:❯| ) ~\/\S/u.test(line.text));
+      const rootRow = find(f.get("root"), /^ {4}(\/bin\/)$/u);
+      const hidden = inputBox(f.get("hidden"));
+      return [
+        check(
+          "A path from ../ lists the parent directory's entries, the first row selected, without +",
+          parentRow?.col === 2,
+          show(parentRow),
+        ),
+        expectStyle("The selected row is accent.interactive", parentRow, 0, { fg: color["accent.interactive"] }),
+        expectBox("Tab on a directory puts its path in the input, without a space", f.get("opened"), [
+          "❯ @../capture-outside/",
+        ]),
+        expectCursor("The cursor is after the /", f.get("opened"), 0, 22),
+        check(
+          "The directory's entries are listed: directories first, hidden entries left out",
+          JSON.stringify(openedRows.slice(0, 2)) ===
+            JSON.stringify(["  ❯ ../capture-outside/lib/", "    ../capture-outside/notes.md"]) &&
+            !openedRows.some((row) => row.includes(".hidden")),
+          JSON.stringify(openedRows),
+        ),
+        check("↓ selects the next row", downRow !== undefined, show(downRow)),
+        expectBox("Enter on a file puts its path and a space in the input", f.get("taken"), [
+          "❯ @../capture-outside/notes.md",
+        ]),
+        expectCursor("The cursor is after the space", f.get("taken"), 0, 31),
+        check(
+          "After a file is taken the list closes",
+          /mode on|for shortcuts/u.test(taken?.footer?.text ?? ""),
+          `footer=${taken?.footer?.text.slice(0, 40)}`,
+        ),
+        check(
+          `~/ lists the home directory, at most ${tokens.input.mentionPathRows} rows`,
+          homeRows.length > 0 && homeRows.length <= tokens.input.mentionPathRows,
+          `${homeRows.length} rows: ${homeRows.map((line) => line.text.trim()).join(" | ")}`,
+        ),
+        check("/ lists the root directory", rootRow?.col === 4, show(rootRow)),
+        check(
+          "Hidden entries are not offered",
+          /mode on|for shortcuts/u.test(hidden?.footer?.text ?? ""),
+          `footer=${hidden?.footer?.text.slice(0, 40)}`,
+        ),
+        noLeftovers(f.get("end")),
+      ];
+    },
+  },
+  {
     name: "image",
     title:
       "Images: Ctrl+V pastes the clipboard image, a dragged-in image file, the images are listed under the message",

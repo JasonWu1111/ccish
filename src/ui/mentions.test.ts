@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { acceptMention, mentionAt, mentionWords, suggestPaths } from "./mentions.ts";
+import { acceptMention, mentionAt, mentionWords, pathQuery, suggestEntries, suggestPaths } from "./mentions.ts";
 
 const PATHS = [
   ".github/",
@@ -76,6 +76,54 @@ describe("acceptMention", () => {
       value: "see @src/app.ts now",
       cursor: 16,
     });
+  });
+
+  it("puts no space after a directory being opened", () => {
+    expect(acceptMention("see @../li now", { start: 4, end: 10, query: "../li" }, "../lib/", false)).toEqual({
+      value: "see @../lib/ now",
+      cursor: 12,
+    });
+  });
+});
+
+describe("pathQuery", () => {
+  it("splits a path from /, ~/, ./ or ../ into its directory and the start of a name", () => {
+    expect(pathQuery("../")).toEqual({ directory: "../", prefix: "" });
+    expect(pathQuery("../notes/RE")).toEqual({ directory: "../notes/", prefix: "RE" });
+    expect(pathQuery("~/Desk")).toEqual({ directory: "~/", prefix: "Desk" });
+    expect(pathQuery("/")).toEqual({ directory: "/", prefix: "" });
+    expect(pathQuery("./src/a")).toEqual({ directory: "./src/", prefix: "a" });
+  });
+
+  it("leaves other words to the project's files", () => {
+    for (const query of ["", "src/", "..", "~", ".github/", "READ"]) expect(pathQuery(query)).toBeUndefined();
+  });
+});
+
+describe("suggestEntries", () => {
+  const ENTRIES = ["notes.md", "lib/", ".hidden", "Docs/", "apps/", "README.md", ".config/"];
+
+  it("lists directories first, then files, each in name order, without hidden entries", () => {
+    expect(suggestEntries(ENTRIES, { directory: "../", prefix: "" })).toEqual([
+      "../apps/",
+      "../Docs/",
+      "../lib/",
+      "../notes.md",
+      "../README.md",
+    ]);
+  });
+
+  it("keeps names starting with the typed text, case ignored", () => {
+    expect(suggestEntries(ENTRIES, { directory: "~/", prefix: "d" })).toEqual(["~/Docs/"]);
+    expect(suggestEntries(ENTRIES, { directory: "~/", prefix: "OTE" })).toEqual([]);
+    expect(suggestEntries(ENTRIES, { directory: "~/", prefix: "." })).toEqual([]);
+  });
+
+  it("drops a leading ./ and stops at the row limit", () => {
+    expect(suggestEntries(["src/", "a.ts"], { directory: "./", prefix: "" })).toEqual(["src/", "a.ts"]);
+    expect(suggestEntries(["b.ts"], { directory: "./src/", prefix: "" })).toEqual(["src/b.ts"]);
+    const many = Array.from({ length: 30 }, (_, i) => `f${String(i).padStart(2, "0")}`);
+    expect(suggestEntries(many, { directory: "/", prefix: "" })).toHaveLength(10);
   });
 });
 

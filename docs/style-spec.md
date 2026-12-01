@@ -273,6 +273,10 @@ Cursor and editing:
 - No row is selected when the list appears; ↓ selects the first row. The selected row is `  ❯ + path`, whole row `#b1b9f9`.
 - Typing only `@` lists the top-level files and directories; as more is typed, entries are ranked by how well they match: paths or file names starting with the typed text first, then paths containing it. Typing a directory prefix lists that directory and the files in it.
 - Tab (or Enter) replaces the word with `@path` followed by a space, with the cursor after the space; no list is shown when nothing matches; Esc closes the list and keeps the input, and the list reappears on the next edit.
+- A word starting with `@/`, `@~/`, `@./` or `@../` names a directory by path, inside the project or outside it, and the list shows that directory's entries instead of the project's files (`@..` and `@~` without the `/` are matched against the project's files as above):
+  - The directory is the text up to the last `/`; entries whose names start with the text after it (case ignored) are listed, directories first, then files, each in name order (case ignored), at most 10 rows; hidden entries (names starting with `.`) are never listed. Links to directories count as directories (Claude Code lists them with the files).
+  - Each row is the path as it would be inserted: the typed directory and the entry's name (`../notes.md`, `~/Documents/`, `/Applications/`), without a leading `./` (`@./` lists `src/`). Rows have no `+`: `    path` (`#999999`), and the first row is selected from the start (`  ❯ path`, whole row `#b1b9f9`); ↑ and ↓ wrap around at either end.
+  - Tab or Enter on a directory replaces the word with `@path/` and no space, cursor after the `/`, and the list shows that directory's entries next; on a file, it replaces the word with `@path` followed by a space, and the list closes.
 - The sent message keeps the `@path` text as typed; the referenced files are sent to the agent with the message and listed below it (see [User messages](#user-messages)).
 
 #### Images
@@ -406,6 +410,7 @@ Enter opens the file: path (bold), full-width rule (`#999999`), and below it the
 | `ask-question` | Question card (single choice, multiple choice), answer record |
 | `bypass-mode` | Bypass permissions mode label |
 | `at-mention` | `@` suggestion list, selecting and accepting, closing with Esc, `Read` line under the message |
+| `at-mention-outside` | `@` paths outside the project (`../`, `./`, `~/`, `/`, absolute): the directory's entries, prefix matching and case, hidden entries, opening a directory and taking a file with Tab and Enter, wrapping with ↓ (measured on Claude Code 2.1.333) |
 | `image-paste` | Pasting images and text with Ctrl+V, image file paths, placeholder numbering and whole-placeholder deletion, image line under the message |
 | `attachments-2` | Shared numbering of pasted text and images, `Listed directory` line, attachment order |
 | `history-search` | Ctrl+R search footer, highlighting, older matches, no match, Esc and Tab |

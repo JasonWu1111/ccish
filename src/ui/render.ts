@@ -1141,11 +1141,17 @@ function shortenPath(path: string, width: number): string {
   return `${head}${glyph.ellipsis}${tail}`;
 }
 
-/** File suggestions for an `@` mention, in place of the footer; nothing is selected until ↓ is pressed. */
-export function renderMentionMenu(paths: readonly string[], selected: number, width: number): string {
+/**
+ * File suggestions for an `@` mention, in place of the footer; `selected` is -1 for no selected row. Rows
+ * of the project's files start with the file glyph (`marked`); the entries of a directory named by a path
+ * do not.
+ */
+export function renderMentionMenu(paths: readonly string[], selected: number, width: number, marked = true): string {
   return paths
     .map((path, index) => {
-      const text = `${glyph.mentionFile} ${shortenPath(path, Math.max(10, width - 7))}`;
+      const text = marked
+        ? `${glyph.mentionFile} ${shortenPath(path, Math.max(10, width - 7))}`
+        : shortenPath(path, Math.max(10, width - 5));
       return index === selected
         ? `  ${paint(`${glyph.prompt} ${text}`, { fg: color["accent.interactive"] })}`
         : `  ${paint(`  ${text}`, secondary)}`;

@@ -17,7 +17,7 @@ import { colorEnabled, createPainter } from "../ui/theme.ts";
 import { imagePathFromPaste, readClipboardImage, readClipboardText, readImageFile } from "./clipboard.ts";
 import { readConfigNotes } from "./config-notes.ts";
 import { type PrintedCommand, SessionController } from "./controller.ts";
-import { projectFiles, resolveMentions } from "./files.ts";
+import { directoryEntries, projectFiles, resolveMentions } from "./files.ts";
 import { formatProbeFailure } from "./format.ts";
 import { fileHistory } from "./history.ts";
 import { LocalShell } from "./local-shell.ts";
@@ -321,6 +321,7 @@ async function runOnce(
       return path ? readImageFile(path) : undefined;
     },
     listFiles: files,
+    listDirectory: directoryEntries(options.cwd),
     resolveMentions: (text) => resolveMentions(mentionWords(text), options.cwd),
     onActivity: () => idle?.activity(),
     runPrinted: (command, signal) => runPrinted(profile, detection.path as string, options.cwd, command, signal),

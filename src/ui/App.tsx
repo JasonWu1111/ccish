@@ -48,7 +48,7 @@ import {
   wordLeft,
   wordRight,
 } from "./input.ts";
-import { acceptMention, type MentionToken, mentionAt, suggestPaths } from "./mentions.ts";
+import { acceptMention, type MentionToken, mentionAt, pathQuery, suggestEntries, suggestPaths } from "./mentions.ts";
 import {
   type DiffFile,
   type DiffPanelState,
@@ -124,6 +124,8 @@ export interface AppServices {
   imageFromPaste?(text: string): PromptImage | undefined;
   /** Paths offered after `@`; directories end in `/`. */
   listFiles?(): Promise<readonly string[]>;
+  /** Entry names of a directory an `@` path names (such as `../` or `~/`); directories end in `/`. */
+  listDirectory?(directory: string): Promise<readonly string[]>;
   /** The files and directories a message mentions with `@`. */
   resolveMentions?(text: string): PromptMention[];
   /** Called on every key and paste; the idle notification waits for the user to stop. */
@@ -261,6 +263,14 @@ function fill(template: string, values: Record<string, string | number>): string
 interface MentionMenu {
   token: MentionToken;
   suggestions: string[];
+  /** The word is a path, such as `../` or `~/`, and the suggestions are that directory's entries. */
+  byPath: boolean;
+}
+
+/** The entries of the directory an `@` path names, as last read. */
+interface DirectoryListing {
+  directory: string;
+  entries: readonly string[];
 }
 
 /** Sections of the live area, stacked top to bottom with an optional blank line above each. */
@@ -325,10 +335,11 @@ export function App({
       : undefined,
   );
   const [files, setFiles, filesRef] = useLatestState<readonly string[]>([]);
+  const [listing, setListing, listingRef] = useLatestState<DirectoryListing | undefined>(undefined);
   const [panel, setPanel, panelRef] = useLatestState<Panel | undefined>(undefined);
   /** When each background task was first seen, for its running time. */
   const taskSeen = useRef(new Map<string, number>());
-  /** The highlighted `@` suggestion; none until ↓ is pressed. */
+  /** The highlighted `@` suggestion; none until ↓ is pressed, except the first for a path. */
   const [mentionIndex, setMentionIndex, mentionIndexRef] = useLatestState(-1);
   /** The input value when Esc closed the `@` suggestions; they stay closed until it changes. */
   const [mentionDismissed, setMentionDismissed, mentionDismissedRef] = useLatestState<string | undefined>(undefined);
@@ -458,12 +469,15 @@ export function App({
     searching: boolean,
     dismissed: string | undefined,
     paths: readonly string[],
+    browsed: DirectoryListing | undefined,
   ): MentionMenu | undefined => {
     if (shell || searching || dismissed === state.value || commandQuery(state.value) !== undefined) return undefined;
     const token = mentionAt(state.value, state.cursor);
     if (!token) return undefined;
-    const suggestions = suggestPaths(paths, token.query);
-    return suggestions.length > 0 ? { token, suggestions } : undefined;
+    const path = pathQuery(token.query);
+    if (path && browsed?.directory !== path.directory) return undefined;
+    const suggestions = path ? suggestEntries(browsed?.entries ?? [], path) : suggestPaths(paths, token.query);
+    return suggestions.length > 0 ? { token, suggestions, byPath: path !== undefined } : undefined;
   };
   const query = shellMode || search ? undefined : commandQuery(editor.value);
   // biome-ignore lint/correctness/useExhaustiveDependencies: filterCommands only reads the listed values
@@ -472,11 +486,13 @@ export function App({
     [query, transcript, info.agentName, info.nativeCommands, info.canResume],
   );
   const menuOpen = query !== undefined && !transcript.permission && picker === undefined;
-  const typingMention = !shellMode && !search && mentionAt(editor.value, editor.cursor) !== undefined;
+  const mentionToken = shellMode || search ? undefined : mentionAt(editor.value, editor.cursor);
+  const typingMention = mentionToken !== undefined;
+  const browsedDirectory = mentionToken ? pathQuery(mentionToken.query)?.directory : undefined;
   // biome-ignore lint/correctness/useExhaustiveDependencies: mentionMenu only reads the listed values
   const mention = useMemo(
-    () => mentionMenu(editor, shellMode, search !== undefined, mentionDismissed, files),
-    [editor, shellMode, search, mentionDismissed, files],
+    () => mentionMenu(editor, shellMode, search !== undefined, mentionDismissed, files, listing),
+    [editor, shellMode, search, mentionDismissed, files, listing],
   );
 
   useEffect(() => {
@@ -489,6 +505,18 @@ export function App({
       current = false;
     };
   }, [typingMention, services, setFiles]);
+
+  // A path such as `../` or `~/` is read afresh each time its directory is entered.
+  useEffect(() => {
+    if (browsedDirectory === undefined || !services.listDirectory) return;
+    let current = true;
+    void services.listDirectory(browsedDirectory).then((entries) => {
+      if (current) setListing({ directory: browsedDirectory, entries });
+    });
+    return () => {
+      current = false;
+    };
+  }, [browsedDirectory, services, setListing]);
 
   const modelOption = findModelOption(transcript);
   const modelName =
@@ -522,7 +550,14 @@ export function App({
       menuOpen: queryNow !== undefined && !current.permission && pickerNow === undefined,
       search: searchNow,
       sessionPicker: sessionPickerRef.current,
-      mention: mentionMenu(editorNow, shellNow, searchNow !== undefined, mentionDismissedRef.current, filesRef.current),
+      mention: mentionMenu(
+        editorNow,
+        shellNow,
+        searchNow !== undefined,
+        mentionDismissedRef.current,
+        filesRef.current,
+        listingRef.current,
+      ),
     };
   };
 
@@ -1146,8 +1181,9 @@ export function App({
   };
 
   const acceptSuggestion = (menu: MentionMenu) => {
-    const path = menu.suggestions[Math.max(0, mentionIndexRef.current)];
-    if (path) change(acceptMention(editorRef.current.value, menu.token, path));
+    const path = menu.suggestions[Math.min(Math.max(0, mentionIndexRef.current), menu.suggestions.length - 1)];
+    // A directory taken from a path listing is opened: no space follows, and its entries are listed next.
+    if (path) change(acceptMention(editorRef.current.value, menu.token, path, !(menu.byPath && path.endsWith("/"))));
   };
 
   const inputActive = !transcript.permission && picker === undefined && sessionPicker === undefined;
@@ -1292,12 +1328,14 @@ export function App({
     }
     const menu = now.mention;
     if (menu && !now.menuOpen) {
+      const count = menu.suggestions.length;
+      // A path listing starts on its first row and wraps around at either end.
       if (key.downArrow) {
-        setMentionIndex((index) => Math.min(menu.suggestions.length - 1, index + 1));
+        setMentionIndex((index) => (menu.byPath ? (Math.max(0, index) + 1) % count : Math.min(count - 1, index + 1)));
         return;
       }
       if (key.upArrow) {
-        setMentionIndex((index) => Math.max(0, index - 1));
+        setMentionIndex((index) => (menu.byPath ? (Math.max(0, index) - 1 + count) % count : Math.max(0, index - 1)));
         return;
       }
       if (key.tab && !key.shift) {
@@ -1679,7 +1717,12 @@ export function App({
       text: menuOpen
         ? renderCommandMenu(commands, Math.min(menuIndex, Math.max(commands.length - 1, 0)), width)
         : mention
-          ? renderMentionMenu(mention.suggestions, mentionIndex, width)
+          ? renderMentionMenu(
+              mention.suggestions,
+              mention.byPath ? Math.min(Math.max(0, mentionIndex), mention.suggestions.length - 1) : mentionIndex,
+              width,
+              !mention.byPath,
+            )
           : renderFooter(
               {
                 ...(modeStyle ? { mode: modeStyle } : {}),
