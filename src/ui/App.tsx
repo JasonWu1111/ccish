@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import type { ModeStyle } from "../agents/types.ts";
 import type { PrintedCommand, SessionController } from "../cli/controller.ts";
 import type { HistoryEntry, HistoryStore } from "../cli/history.ts";
-import type { SessionSummary } from "../core/events.ts";
+import type { ConfigValueNote, SessionSummary } from "../core/events.ts";
 import type { PromptImage, PromptInput, PromptMention } from "../core/prompt.ts";
 import { type Answer, formatAnswers } from "../core/question.ts";
 import { runningInBackground, type ToolItem, type Transcript } from "../core/transcript.ts";
@@ -132,6 +132,11 @@ export interface AppServices {
   runPrinted?(command: string, signal: AbortSignal): Promise<PrintedCommand>;
   /** Renames the session in the agent's own records; resolves whether the agent then has the name. */
   renameSession?(name: string, signal: AbortSignal): Promise<boolean>;
+  /**
+   * Fresh notes for the values of a config option of this category, such as how busy each model is,
+   * read when its picker opens; undefined when there are none.
+   */
+  readOptionNotes?(category: string): Promise<Readonly<Record<string, ConfigValueNote>> | undefined>;
   /** Copies text to the system clipboard and keeps it in a file too; says what it managed. */
   copyText?(text: string): Promise<{ copied: boolean; file?: string }>;
   /** The working directory's uncommitted changes against HEAD, or why there are none to show. */
@@ -922,6 +927,8 @@ export function App({
         const index = option?.values.findIndex((value) => value.value === option.currentValue) ?? -1;
         const command = option?.id === currentModel?.id ? "/model" : "/effort";
         setPicker({ optionId: action.optionId, command, index: Math.max(0, index) });
+        const readNotes = services.readOptionNotes;
+        if (readNotes) void controller.refreshOptionNotes(action.optionId, (category) => readNotes(category));
         return;
       }
       case "set_option": {

@@ -80,12 +80,29 @@ export interface SessionMode {
   description?: string;
 }
 
+/** A short status shown after a config value's description, such as how busy a model is right now. */
+export interface ConfigValueNote {
+  text: string;
+  /** `warning` draws the note in the warning color. */
+  tone?: "warning";
+}
+
+export interface ConfigValue {
+  value: string;
+  name: string;
+  description?: string;
+  /** Set by the agent's profile, from the value's `meta` or from `configNotes`. */
+  note?: ConfigValueNote;
+  /** The value's ACP `_meta`, for the profile's normalizer. */
+  meta?: Readonly<Record<string, unknown>>;
+}
+
 export interface ConfigOption {
   id: string;
   name: string;
   category?: string;
   currentValue?: string;
-  values: { value: string; name: string }[];
+  values: ConfigValue[];
 }
 
 export interface AvailableCommand {

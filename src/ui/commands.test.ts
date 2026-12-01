@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { initialTranscript, reduce, type Transcript } from "../core/transcript.ts";
-import { stripAnsi } from "./ansi.ts";
+import { paint, stripAnsi, visibleWidth } from "./ansi.ts";
 import {
   builtinCommands,
   type CommandContext,
@@ -152,10 +152,71 @@ describe("local command rendering", () => {
   it("lists option values with the current one checked and the selection marked", () => {
     const text = { title: "Select model", subtitle: "Switch the model for this session." };
     const lines = stripAnsi(renderOptionPicker(text, MODEL_VALUES, "gemini-4-neon", 1, 40)).split("\n");
-    expect(lines[1]).toBe(" Select model");
-    expect(lines).toContain("   1. Gemini 4 Neon ✔");
-    expect(lines).toContain(" ❯ 2. Gemini 3.8 Flash");
-    expect(lines.at(-1)).toBe(" Enter to confirm · Esc to cancel");
+    expect(lines[1]).toBe("  Select model");
+    expect(lines[2]).toBe("  Switch the model for this session.");
+    expect(lines).toContain("    1.  Gemini 4 Neon ✔");
+    expect(lines).toContain("  ❯ 2.  Gemini 3.8 Flash");
+    expect(lines.at(-1)).toBe("  Enter to confirm · Esc to cancel");
+  });
+
+  it("draws the current value green, the selection in the accent color and the hint in italics", () => {
+    const text = { title: "Select model", subtitle: "Switch the model for this session." };
+    const picker = renderOptionPicker(text, MODEL_VALUES, "gemini-4-neon", 1, 40);
+    expect(picker).toContain(paint("Gemini 4 Neon", { fg: "#4eba65" }));
+    expect(picker).toContain(paint("✔", { fg: "#4eba65" }));
+    expect(picker).toContain(paint("Gemini 3.8 Flash", { fg: "#b1b9f9" }));
+    expect(picker).toContain(paint("Enter to confirm · Esc to cancel", { fg: "#999999", italic: true }));
+  });
+
+  const DESCRIBED = [
+    { value: "neon", name: "Gemini 4 Neon", description: "Most capable", note: { text: "load 34%" } },
+    {
+      value: "flash",
+      name: "Gemini 3.8 Flash",
+      description: "Fast and cheap for everyday tasks",
+      note: { text: "load 213%", tone: "warning" as const },
+    },
+    { value: "lite", name: "Lite" },
+  ];
+
+  it("puts descriptions and notes in a column after the longest name, wrapping within it", () => {
+    const text = { title: "Select model", subtitle: "Switch the model for this session." };
+    const picker = renderOptionPicker(text, DESCRIBED, "neon", 0, 60);
+    const lines = stripAnsi(picker).split("\n");
+    // Names start at column 8; the description column follows the longest name ("Gemini 3.8 Flash") and two spaces.
+    expect(lines).toContain("  ❯ 1.  Gemini 4 Neon ✔   Most capable · load 34%");
+    const flash = lines.findIndex((line) => line.startsWith("    2.  Gemini 3.8 Flash  Fast and cheap"));
+    expect(flash).toBeGreaterThan(0);
+    expect(lines[flash + 1]).toBe(`${" ".repeat(26)}· load 213%`);
+    expect(lines).toContain("    3.  Lite");
+    expect(picker).toContain(paint("load 213%", { fg: "#ffc107" }));
+    expect(picker).toContain(paint("load 34%", { fg: "#999999" }));
+    for (const line of lines) expect(visibleWidth(line)).toBeLessThanOrEqual(60);
+  });
+
+  it("moves descriptions under the names when the column would be too narrow", () => {
+    const text = { title: "Select model", subtitle: "Switch the model for this session." };
+    const lines = stripAnsi(renderOptionPicker(text, DESCRIBED, "neon", 0, 40)).split("\n");
+    const flash = lines.indexOf("    2.  Gemini 3.8 Flash");
+    expect(flash).toBeGreaterThan(0);
+    expect(lines[flash + 1]).toBe(`${" ".repeat(8)}Fast and cheap for everyday`);
+    expect(lines[flash + 2]).toBe(`${" ".repeat(8)}tasks · load 213%`);
+    for (const line of lines) expect(visibleWidth(line)).toBeLessThanOrEqual(40);
+  });
+
+  it("wraps a note with the separator before it as one piece", () => {
+    const text = { title: "Select model", subtitle: "Switch the model for this session." };
+    const values = [
+      { value: "busy", name: "Busy", description: "support reasoning, beta.", note: { text: "load 128%" } },
+    ];
+    // The column is 32 wide: "… beta. · load" would fit and leave "128%" alone on the next row.
+    const lines = stripAnsi(renderOptionPicker(text, values, undefined, 0, 46)).split("\n");
+    const row = lines.findIndex((line) => line.startsWith("  ❯ 1.  Busy  "));
+    expect(lines.slice(row, row + 2).map((line) => line.slice(14))).toEqual([
+      "support reasoning, beta.",
+      "· load 128%",
+    ]);
+    expect(lines.join("\n")).not.toContain("\u00a0");
   });
 });
 

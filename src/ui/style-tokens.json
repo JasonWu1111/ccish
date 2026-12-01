@@ -146,7 +146,14 @@
     "taskListItemCol": 5,
     "userMessageWrapIndent": 2,
     "userMessageBgSpans": "full terminal width",
-    "inputFooterCol": 2
+    "inputFooterCol": 2,
+    "pickerTextCol": 2,
+    "pickerPointerCol": 2,
+    "pickerNumberCol": 4,
+    "pickerNumberWidth": 4,
+    "pickerNameCol": 8,
+    "pickerDescriptionGap": 2,
+    "pickerDescriptionMinWidth": 16
   },
   "timing": {
     "spinnerFrameMs": 120,

@@ -348,6 +348,15 @@ The top full-width rule and the title are `#ffc107`, the title bold; the body is
 
 A command that exists only in the agent's own interface is confirmed with this dialog before that interface opens: title `Open {agent}'s own interface?`; the body explains that the command is available only in the agent's interface, that ccish will type it there, and that typing `/exit` there returns to ccish (for an agent whose commands ccish does not type, the body instead asks the user to type the command there and then `/exit` to return); options `Yes, open {agent}` / `No`. After confirmation, the agent's interface runs on the terminal's alternate screen; when it exits, the main screen returns and the transcript is displayed again from the session.
 
+### Option picker (/model, /effort)
+
+Takes the place of the input area. Top full-width rule `#b1b9f9`; title at column 2 (`#b1b9f9` bold); below it the subtitle at column 2 (`#999999`, wrapped at column 2); a blank line, the options, a blank line, and the italic hint `Enter to confirm · Esc to cancel` at column 2 (`#999999`).
+
+- Option rows: the selection's `❯` at column 2 (`#b1b9f9`); the number `{n}.` at column 4 (`#999999`), padded to 4 columns; the name at column 8. The current value's name and the ` ✔` after it are `#4eba65`, whether selected or not; the selected name is `#b1b9f9`; other names are in the default color.
+- Description column: starts two columns after the widest name (the current value's ` ✔` counts toward its width), `#999999`; a long description wraps within the column, continuation rows starting at the column. Claude Code keeps the column beside the names at 64 columns; when fewer than 16 columns would remain for it, ccish puts each description under its name at column 8 instead.
+- ccish fills the description column with the value's ACP `description`, followed by ` · ` and the note the agent's profile gives the value (such as how busy a model is right now; `#999999`, or `#ffc107` for a warning). Values with neither have no description text. With no description in any row there is no description column.
+- Claude Code's picker also offers `More models`, a reasoning effort row adjusted with ←/→, and saving the choice as the default; ccish offers reasoning effort as its own `/effort` picker and switches only the current session.
+
 ### Local commands
 
 Commands that ccish handles itself appear in the transcript as a user message line, with the result under the connector, body text in the default color and paths bold (`#ff6b80` on error).
@@ -401,6 +410,7 @@ Enter opens the file: path (bold), full-width rule (`#999999`), and below it the
 | `attachments-2` | Shared numbering of pasted text and images, `Listed directory` line, attachment order |
 | `history-search` | Ctrl+R search footer, highlighting, older matches, no match, Esc and Tab |
 | `resume-picker` | `--resume` session list, search focus, `/resume` within a session |
+| `model-picker` | `/model` picker: name and description columns, current value mark, moving the selection, description wrapping at 64 columns |
 | `steering` | A message queued while a tool call runs joins the turn after the call ends |
 | `notify-iterm`, `notify-ghostty`, `notify-plain`, `notify-apple`, `notify-permission`, `notify-typing` | Notification sequences and timing per terminal, a key press cancelling a notification |
 | `local-commands`, `local-commands-2`, `add-dir-yes` | `/copy`, the `/tasks` and `/diff` panels and file view, the `/add-dir` input box, confirmation and result text |

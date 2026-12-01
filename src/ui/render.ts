@@ -1,6 +1,7 @@
 import { basename } from "node:path";
+import wrapAnsi from "wrap-ansi";
 import type { ModeStyle } from "../agents/types.ts";
-import type { AvailableCommand, PermissionOption, PlanEntry } from "../core/events.ts";
+import type { AvailableCommand, ConfigValue, PermissionOption, PlanEntry } from "../core/events.ts";
 import type { Attachment } from "../core/prompt.ts";
 import type { Answer, Question } from "../core/question.ts";
 import { displayPath, summarizeTool } from "../core/tool-summary.ts";
@@ -683,32 +684,80 @@ export interface PickerText {
   subtitle: string;
 }
 
-/** A list of option values to choose from, styled like the permission panel. */
+/** The text after a value's name: its description and the note the agent's profile gave it. */
+/** Joins the words a wrap must not separate; turned back into spaces once wrapped. */
+const UNBROKEN = "\u00a0";
+
+/**
+ * The text after a value's name: its description, then ` · ` and the note the agent's profile gave
+ * it. The note and the ` · ` before it wrap as one piece.
+ */
+function optionDescription(value: ConfigValue): string {
+  const description = value.description ? paint(value.description, secondary) : "";
+  if (!value.note) return description;
+  const style = value.note.tone === "warning" ? { fg: color["status.warning"] } : secondary;
+  const note = paint(value.note.text.replaceAll(" ", UNBROKEN), style);
+  return description ? `${description} ${paint(`·${UNBROKEN}`, secondary)}${note}` : note;
+}
+
+/**
+ * A list of option values to choose from, as Claude Code's /model picker: a name column, and a
+ * description column that wraps within itself. The current value is checked and green.
+ */
 export function renderOptionPicker(
   text: PickerText,
-  values: readonly { value: string; name: string }[],
+  values: readonly ConfigValue[],
   current: string | undefined,
   selected: number,
   width: number,
 ): string {
+  const layout = tokens.layout;
   const accent = color["accent.interactive"];
+  const textIndent = " ".repeat(layout.pickerTextCol);
   const lines = [
     paint(glyph.ruleSolid.repeat(width), { fg: accent }),
-    ` ${paint(text.title, { fg: accent, bold: true })}`,
-    ` ${paint(text.subtitle, secondary)}`,
+    `${textIndent}${paint(text.title, { fg: accent, bold: true })}`,
+    ...wrapText(text.subtitle, Math.max(1, width - layout.pickerTextCol)).map(
+      (line) => `${textIndent}${paint(line.trim(), secondary)}`,
+    ),
     "",
   ];
+  const mark = ` ${glyph.taskDone}`;
+  const nameWidth = Math.max(
+    0,
+    ...values.map((value) => visibleWidth(value.name) + (value.value === current ? visibleWidth(mark) : 0)),
+  );
+  const descriptionCol = layout.pickerNameCol + nameWidth + layout.pickerDescriptionGap;
+  const besideName = width - descriptionCol >= layout.pickerDescriptionMinWidth;
+  const descriptionIndent = " ".repeat(besideName ? descriptionCol : layout.pickerNameCol);
+  const descriptionWidth = Math.max(1, width - descriptionIndent.length);
   values.forEach((value, index) => {
-    const number = paint(`${index + 1}.`, secondary);
-    const mark = value.value === current ? ` ${paint(glyph.taskDone, { fg: color["status.success"] })}` : "";
-    lines.push(
+    const isCurrent = value.value === current;
+    const nameStyle: Style = isCurrent ? { fg: color["status.success"] } : index === selected ? { fg: accent } : {};
+    const name = isCurrent
+      ? `${paint(value.name, nameStyle)} ${paint(glyph.taskDone, nameStyle)}`
+      : paint(value.name, nameStyle);
+    const pointer =
       index === selected
-        ? ` ${paint(glyph.prompt, { fg: accent })} ${number} ${paint(value.name, { fg: accent })}${mark}`
-        : `   ${number} ${value.name}${mark}`,
-    );
+        ? `${" ".repeat(layout.pickerPointerCol)}${paint(glyph.prompt, { fg: accent })}`
+        : " ".repeat(layout.pickerPointerCol + 1);
+    const number = paint(padTo(`${index + 1}.`, layout.pickerNumberWidth), secondary);
+    const row = `${padTo(pointer, layout.pickerNumberCol)}${number}${name}`;
+    const description = optionDescription(value);
+    const wrapped = description
+      ? wrapAnsi(description, descriptionWidth, { hard: true, trim: true })
+          .split("\n")
+          .map((line) => line.replaceAll(UNBROKEN, " "))
+      : [];
+    if (besideName && wrapped.length > 0) {
+      const [first, ...rest] = wrapped;
+      lines.push(`${padTo(row, descriptionCol)}${first}`, ...rest.map((line) => `${descriptionIndent}${line}`));
+    } else {
+      lines.push(row, ...wrapped.map((line) => `${descriptionIndent}${line}`));
+    }
   });
-  lines.push("", ` ${paint("Enter to confirm · Esc to cancel", secondary)}`);
-  return lines.join("\n");
+  lines.push("", `${textIndent}${paint(tokens.text.confirmHint, { ...secondary, italic: true })}`);
+  return lines.map((line) => truncateStyled(line, width)).join("\n");
 }
 
 export interface WorkingState {

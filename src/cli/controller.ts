@@ -1,4 +1,4 @@
-import type { AgentEvent, SessionSummary } from "../core/events.ts";
+import type { AgentEvent, ConfigValueNote, SessionSummary } from "../core/events.ts";
 import type { PromptInput } from "../core/prompt.ts";
 import { formatShellRecord } from "../core/shell.ts";
 import { initialTranscript, reduce, type ToolItem, type Transcript } from "../core/transcript.ts";
@@ -329,6 +329,38 @@ export class SessionController {
         "error",
       );
     }
+  }
+
+  /**
+   * Reads fresh notes for a config option's values, such as how busy each model is, and shows them in
+   * place of the ones it has; when the read fails or returns nothing, the option keeps its notes.
+   */
+  async refreshOptionNotes(
+    optionId: string,
+    read: (category: string) => Promise<Readonly<Record<string, ConfigValueNote>> | undefined>,
+  ): Promise<void> {
+    const category = this.state.transcript.config.find((option) => option.id === optionId)?.category;
+    if (!category) return;
+    let notes: Readonly<Record<string, ConfigValueNote>> | undefined;
+    try {
+      notes = await read(category);
+    } catch {
+      return;
+    }
+    if (!notes) return;
+    const fresh = notes;
+    const options = this.state.transcript.config.map((option) =>
+      option.id === optionId
+        ? {
+            ...option,
+            values: option.values.map((value) => {
+              const note = fresh[value.value];
+              return note ? { ...value, note } : value;
+            }),
+          }
+        : option,
+    );
+    this.dispatch({ type: "config", options });
   }
 
   /** Starts a new agent session; the screen keeps the earlier messages. */

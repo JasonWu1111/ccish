@@ -599,18 +599,32 @@ const scenarios: Scenario[] = [
           find(menu, /❯ \/model\b/u) !== undefined,
           show(find(menu, /❯ \/model\b/u)),
         ),
-        expectStyle("Model picker title is bold accent.interactive", find(picker, /^ (Select model)$/u), 0, {
+        expectStyle(
+          "Model picker title at column 2 is bold accent.interactive",
+          find(picker, /^ {2}(Select model)$/u),
+          0,
+          {
+            fg: color["accent.interactive"],
+            bold: true,
+          },
+        ),
+        expectStyle("Model picker marks the current model with a status.success ✔", find(picker, / (✔)(?: |$)/u), 0, {
+          fg: color["status.success"],
+        }),
+        expectStyle("Model picker selection ❯ at column 2 is accent.interactive", find(picker, /^ {2}(❯) \d+\. /u), 0, {
           fg: color["accent.interactive"],
-          bold: true,
         }),
         check(
-          "Model picker marks the current model with ✔",
-          find(picker, / ✔$/u) !== undefined,
-          show(find(picker, / ✔$/u)),
+          "Model picker names start at column 8",
+          find(picker, /^ {2}❯ \d+\. +(\S)/u)?.col === 8,
+          show(find(picker, /^ {2}❯ \d+\. +(\S)/u)),
         ),
-        expectStyle("Model picker selected item accent.interactive", find(picker, /^ (❯) \d+\. /u), 0, {
-          fg: color["accent.interactive"],
-        }),
+        expectStyle(
+          "Model picker hint at column 2 is italic text.secondary",
+          find(picker, /^ {2}(Enter to confirm · Esc to cancel)$/u),
+          0,
+          { fg: color["text.secondary"], italic: true },
+        ),
         check(
           "After choosing, the /model command is echoed",
           find(switched, /^❯ \/model\s*$/u) !== undefined,
@@ -637,7 +651,7 @@ const scenarios: Scenario[] = [
         ),
         check(
           "/effort opens the reasoning effort picker",
-          find(screenOf(frames.get("effort-picker")), /^ Select reasoning effort$/u) !== undefined,
+          find(screenOf(frames.get("effort-picker")), /^ {2}Select reasoning effort$/u) !== undefined,
           "effort picker",
         ),
         check(
