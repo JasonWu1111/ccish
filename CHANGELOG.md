@@ -2,6 +2,15 @@
 
 Each section is the notes of one release, as published on its [GitHub release](https://github.com/JasonWu1111/ccish/releases). The commit that sets a new version in `package.json` adds its section here: a first paragraph that sums the release up, then `### Added`, `### Changed` or `### Fixed` lists. The release workflow adds the install command and the link to the changes.
 
+## 0.1.3
+
+`@` suggestions for paths outside the project, and interrupting right after sending.
+
+### Fixed
+
+- **`@` lists directories outside the project.** A mention starting with `@../`, `@~/`, `@/` or `@./` lists that directory's entries, as in Claude Code: directories first, then files, names starting with what you type, hidden entries left out, the first row selected. Tab or Enter on a directory opens it and lists what is in it; on a file, it takes the path. Before, these paths showed no suggestions, though a whole path typed by hand was still attached.
+- **Ctrl+C and Esc interrupt at once.** Pressed right after sending, before the agent has answered anything, they used to wait for its first output, often several seconds; the turn now stops within moments.
+
 ## 0.1.2
 
 Model descriptions and agent notes in the `/model` picker.
