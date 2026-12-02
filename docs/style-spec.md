@@ -236,6 +236,7 @@ A warning the agent reports: `⚠ {text}`, all `#ffc107`, wrapping at word bound
 
 - Normal end: `✻ {verb} for {seconds}s · done {h:mm AM}`, `#999999`, column 0.
 - Interrupted: `  ⎿  Interrupted · What should {agent} do instead?`, `#999999`.
+- Ctrl+C during a turn interrupts it like Esc. Claude Code reacts within about 0.1s either way. When the reply has not shown any text yet (the working line's `thinking` does not count), Claude Code takes the turn off the screen and puts the prompt back in the input box, cursor at the end, without the interrupted row. ccish keeps the message and shows the interrupted row in that case too: the agent has already received the prompt and keeps it (agy joins it to the next prompt), so the prompt sent again would reach the agent twice.
 
 ### Task list
 
@@ -396,6 +397,7 @@ Enter opens the file: path (bold), full-width rule (`#999999`), and below it the
 | `bash-manual` | Command permission panel, `Waiting…` |
 | `todo` | The three task list states |
 | `interrupt` | Status line animation, interruption |
+| `interrupt-ctrl-c` | Ctrl+C and Esc before the reply shows text, Ctrl+C after it does: what each leaves on screen and how fast (measured on Claude Code 2.1.334) |
 | `thinking` | Thinking status line, default model |
 | `input` | Input box cursor position, movement and deletion, long text wrapping, multiple lines, history label, Esc and Ctrl+C |
 | `paste` | Paste collapse thresholds and placeholder, expanding by pasting again, Ctrl+U and Ctrl+Y |

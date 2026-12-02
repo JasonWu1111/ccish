@@ -1204,6 +1204,50 @@ const scenarios: Scenario[] = [
     },
   },
   {
+    name: "interrupt-early",
+    title: "Ctrl+C right after sending interrupts at once, before the agent has sent anything",
+    async run() {
+      const session = start([]);
+      try {
+        await ready(session);
+        await send(session, "Do not call any tools. Write a 2000-word essay about the cursor in a terminal.");
+        await sleep(300);
+        session.mark("ctrl-c");
+        session.key("ctrl-c");
+        await waitFor(session, /Interrupted · What should/u, 30_000);
+        await sleep(500);
+        session.mark("interrupted");
+        // The session still answers afterwards.
+        await send(session, 'Do not call any tools. Reply only with "OK".');
+        await waitFor(session, /^⏺ OK$/mu, 60_000);
+        await sleep(500);
+        session.mark("replied");
+      } finally {
+        await session.close();
+      }
+      const frames = await framesOf(session);
+      const { at, marks } = timeline(session, "Interrupted · What should");
+      const pressed = marks.get("ctrl-c") ?? 0;
+      const shown = at.find((time) => time >= pressed);
+      const delayMs = shown === undefined ? undefined : Math.round((shown - pressed) * 1000);
+      const done = inputBox(frames.get("interrupted"));
+      const reply = find(frames.get("replied"), /^⏺ OK$/u);
+      return [
+        check(
+          "The interruption row shows within 1 s of Ctrl+C (Claude Code: under 0.1 s)",
+          delayMs !== undefined && delayMs < 1000,
+          delayMs === undefined ? "not shown" : `${delayMs} ms`,
+        ),
+        check(
+          "The input box is back to idle, without esc to interrupt",
+          done !== undefined && !/esc to interrupt/u.test(done.footer?.text ?? ""),
+          `footer=${done?.footer?.text.slice(0, 50)}`,
+        ),
+        check("The next message gets its reply", reply !== undefined, show(reply)),
+      ];
+    },
+  },
+  {
     name: "continue",
     title: "--continue resumes the session",
     async run() {

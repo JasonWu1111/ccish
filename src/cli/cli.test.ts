@@ -112,13 +112,27 @@ describe("SessionController", () => {
     expect(fake.calls).toEqual(["prompt:one", "prompt:two"]);
   });
 
-  it("holds a cancel until the agent has acknowledged the prompt", () => {
+  it("cancels at once, before the agent has sent anything, and again if the turn goes on", () => {
     const controller = new SessionController();
     const fake = fakeSession();
     controller.attach(fake.session);
     controller.dispatch({ type: "turn_started", prompt: "one", at: 0 });
     controller.cancel();
-    expect(fake.calls).toEqual([]);
+    expect(fake.calls).toEqual(["cancel"]);
+    controller.dispatch({ type: "message_chunk", role: "assistant", text: "hi" });
+    controller.dispatch({ type: "message_chunk", role: "assistant", text: " there" });
+    expect(fake.calls).toEqual(["cancel", "cancel"]);
+  });
+
+  it("cancels once when the agent ends the turn as asked", () => {
+    const controller = new SessionController();
+    const fake = fakeSession();
+    controller.attach(fake.session);
+    controller.dispatch({ type: "turn_started", prompt: "one", at: 0 });
+    controller.cancel();
+    controller.cancel();
+    controller.dispatch({ type: "turn_ended", stopReason: "cancelled", at: 1 });
+    controller.dispatch({ type: "turn_started", prompt: "two", at: 2 });
     controller.dispatch({ type: "message_chunk", role: "assistant", text: "hi" });
     expect(fake.calls).toEqual(["cancel"]);
   });

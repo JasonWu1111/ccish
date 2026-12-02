@@ -95,7 +95,8 @@ export class SessionController {
   private state: ViewState = { transcript: initialTranscript(), queued: [], shellRunning: false, waiting: false };
   private readonly listeners = new Set<() => void>();
   private session: ControlledSession | undefined;
-  private cancelPending = false;
+  /** A cancel went out before the agent had sent anything for the turn; it is sent again if the turn goes on. */
+  private cancelBeforeOutput = false;
   private expanded = new Set<string>();
   private handoffRequest: HandoffRequest | undefined;
   /** Submitted input is being worked through; new input waits in the queue. */
@@ -117,11 +118,11 @@ export class SessionController {
     this.state = { ...this.state, transcript: reduce(before, event) };
     this.observer?.(event, before, this.state.transcript);
     const { turn } = this.state.transcript;
-    if (this.cancelPending && turn.active && turn.acknowledged) {
-      this.cancelPending = false;
+    if (this.cancelBeforeOutput && turn.active && turn.acknowledged) {
+      this.cancelBeforeOutput = false;
       void this.session?.cancel();
     }
-    if (!turn.active) this.cancelPending = false;
+    if (!turn.active) this.cancelBeforeOutput = false;
     this.notify();
     if (toolFinished(event, before, this.state.transcript)) void this.steerQueued();
   };
@@ -254,8 +255,9 @@ export class SessionController {
   }
 
   /**
-   * Stops the running turn or command; queued input is sent as soon as it has stopped. A cancel
-   * before the agent has acknowledged the prompt waits for it.
+   * Stops the running turn or command; queued input is sent as soon as it has stopped. The cancel goes
+   * out at once, also before the agent has sent anything for the turn; an agent that still sends output
+   * for the turn afterwards gets it again.
    */
   cancel(): void {
     if (this.stopWaiting) {
@@ -268,11 +270,10 @@ export class SessionController {
     }
     const { turn } = this.state.transcript;
     if (!turn.active || turn.cancelRequested || !this.session) return;
-    if (turn.acknowledged) void this.session.cancel();
-    else {
-      this.cancelPending = true;
-      this.dispatch({ type: "cancel_requested" });
-    }
+    this.cancelBeforeOutput = !turn.acknowledged;
+    // Marked here rather than when the driver reports it, so a second press right after sends nothing.
+    this.dispatch({ type: "cancel_requested" });
+    void this.session.cancel();
   }
 
   answerPermission(optionId: string | undefined): void {

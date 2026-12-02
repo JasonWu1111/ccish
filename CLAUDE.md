@@ -119,7 +119,7 @@ Drivers for protocols other than ACP produce the same events.
 - The mode chosen with Shift+Tab is remembered per agent and applied to new sessions (start, `/clear`, `/resume`); a mode that skips permission requests (styled as bypass) is not remembered, and choosing it forgets the remembered mode; a run started with `--dangerously-skip-permissions` does not apply the remembered mode.
 - `--add-dir`: mapped to a launch argument when the profile has one; otherwise passed to the session through ACP's `additionalDirectories`, and ccish exits with an explanation if the handshake does not declare that capability.
 - Every way a turn ends (normal end, interrupt, agent error, process exit) is wrapped up: unfinished tool calls are marked failed or cancelled, unanswered permission requests are withdrawn, and the interface shows why the turn ended.
-- An interrupt is sent only after the agent has acknowledged the turn's prompt; Esc pressed before that is held and sent once it is acknowledged.
+- An interrupt (Esc, or Ctrl+C during a turn) is sent at once, also before the agent has sent anything for the turn; if the agent still sends output for the turn after that, it is sent once more.
 - Unknown event types and fields: ignore them and write a debug log entry; never crash.
 - The agent's stderr goes to a log file, not the interface; when startup fails, the last lines and troubleshooting hints are shown.
 - On exit, if the session had messages, show the resume command (`ccish <agent> --resume <session id>`).
@@ -185,6 +185,7 @@ For an ACP agent that follows the specification, step 2 is declarative configura
   - After a denial agy may retry another way instead of ending the turn.
   - Accepts images, embedded files (`resource`) and file links (`resource_link`); when `session/load` replays history, images are not replayed and files come back as separate `resource_link` chunks (`name` is the file name).
   - No extension for adding messages to a running turn: messages sent during a turn go out after it ends.
+  - A cancel that arrives before agy has sent anything for the turn ends it as `cancelled` within milliseconds. agy keeps the cancelled prompt and joins it to the next one: `session/load` replays them as one user message.
   - Session titles: `session_info_update` after the first turn (a generated title); renamed sessions also send it on `session/load`. `session/set_title` is not implemented, and `/rename` is not available in `agy -p`; renaming goes through its own interface (typing `/rename name` and `/exit` in `agy --conversation <id>`), which works while the ACP process holds the same session, and later turns keep the new name.
   - Renamed sessions have `updatedAt` `0001-01-01T00:00:00Z` in `session/list`; a time before 1970 counts as no time.
 - Reference handling of these deviations is in [t3code](https://github.com/pingdotgg/t3code) under `apps/server/src/provider/acp/` (MIT; code copied from it keeps its copyright notice in a `NOTICE` file):

@@ -1169,6 +1169,50 @@ ${table(`${greek} alpha beta gamma delta epsilon zeta eta theta iota kappa lambd
     },
   },
   {
+    // Interrupting before the reply shows any text (Ctrl+C, then Esc) and Ctrl+C once text shows.
+    name: "interrupt-ctrl-c",
+    model: haiku,
+    async run(session) {
+      await waitReady(session);
+      // Empties what an interrupt puts back; a second Esc on an empty input would open Rewind.
+      const clear = async () => {
+        session.key("ctrl-a");
+        session.key("ctrl-k");
+        await session.waitQuiet(600);
+      };
+      await session.type("Do not call any tools. Write a 2000-word essay about the cursor in a terminal.");
+      session.key("enter");
+      session.mark("early-sent");
+      await sleep(300);
+      session.mark("early-ctrl-c");
+      session.key("ctrl-c");
+      await session.waitQuiet(2500);
+      session.mark("early-done");
+      await clear();
+      await session.type("Do not call any tools. Write a 2000-word essay about panes in a terminal.");
+      session.key("enter");
+      session.mark("esc-sent");
+      await sleep(300);
+      session.mark("early-esc");
+      session.key("escape");
+      await session.waitQuiet(2500);
+      session.mark("early-esc-done");
+      await clear();
+      await session.type(
+        "Do not call any tools and do not think. Reply at once with the numbers 1 to 400, one per line.",
+      );
+      session.key("enter");
+      session.mark("text-sent");
+      const deadline = performance.now() + 60_000;
+      while (!/^⏺ /mu.test(await session.screen()) && performance.now() < deadline) await sleep(100);
+      await sleep(500);
+      session.mark("text-ctrl-c");
+      session.key("ctrl-c");
+      await session.waitQuiet(2500);
+      session.mark("text-done");
+    },
+  },
+  {
     name: "thinking",
     async run(session) {
       await waitReady(session);

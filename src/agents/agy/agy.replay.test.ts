@@ -128,6 +128,26 @@ describe("agy cancel", () => {
   });
 });
 
+describe("agy cancel before any output", () => {
+  const { events } = replay(agy, "cancel-early");
+
+  it("ends a turn cancelled before the agent sent anything, and the next turn still answers", () => {
+    const ends = events.flatMap((event) => (event.type === "turn_ended" ? [event.stopReason] : []));
+    expect(ends.slice(0, 3)).toEqual(["cancelled", "cancelled", "end_turn"]);
+    const first = events.findIndex((event) => event.type === "turn_ended");
+    const before = events.slice(0, first);
+    expect(before.some((event) => event.type === "message_chunk" || event.type === "tool_call")).toBe(false);
+  });
+
+  it("keeps the cancelled prompts and joins them to the next one, as loading the session shows", () => {
+    const start = events.findIndex((event) => event.type === "history_started");
+    const replayed = events.slice(start).filter((event) => event.type === "message_chunk" && event.role === "user");
+    const text = replayed.map((event) => (event.type === "message_chunk" ? event.text : "")).join("");
+    expect(text).toContain("about the cursor in a terminal.Do not call any tools. Write a 2000-word essay about tabs");
+    expect(text.endsWith("Reply only: OK")).toBe(true);
+  });
+});
+
 describe("agy resume", () => {
   const { events, transcript } = replay(agy, "resume");
 

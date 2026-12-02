@@ -91,6 +91,18 @@ const SCENARIOS: Scenario[] = [
     ],
   },
   {
+    // Cancels before the agent sends anything for the turn: right after the prompt, and a moment later;
+    // then a plain turn shows the session still answers, and loading the session shows what it kept.
+    name: "cancel-early",
+    permission: "approve",
+    reload: true,
+    steps: [
+      { prompt: "Do not call any tools. Write a 2000-word essay about the cursor in a terminal.", cancelAfterMs: 0 },
+      { prompt: "Do not call any tools. Write a 2000-word essay about tabs in a terminal.", cancelAfterMs: 1500 },
+      { prompt: "Do not call any tools. Reply only: OK" },
+    ],
+  },
+  {
     name: "thinking",
     permission: "approve",
     steps: [
