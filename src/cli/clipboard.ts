@@ -28,22 +28,126 @@ function fromBuffer(data: Buffer, mimeType: string): PromptImage | undefined {
   return { mimeType, data: data.toString("base64") };
 }
 
-async function macImage(): Promise<PromptImage | undefined> {
-  const file = join(tmpdir(), `ccish-clipboard-${process.pid}-${Date.now()}.png`);
-  const script = [
-    `set target to POSIX file "${file}"`,
-    "set png to (the clipboard as «class PNGf»)",
-    "set handle to open for access target with write permission",
-    "set eof handle to 0",
-    "write png to handle",
-    "close access handle",
+/**
+ * Reads an image from macOS's NSPasteboard via JXA.
+ *
+ * Legacy AppleScript `the clipboard as «class PNGf»` fails with -1700 whenever apps such as
+ * Chromium or Electron also place HTML / custom web types on the pasteboard, or when
+ * only TIFF/JPEG or a Finder file URL is present. Reading NSPasteboard directly sees every flavor.
+ */
+const MAC_CLIPBOARD_IMAGE_SCRIPT = `
+ObjC.import("AppKit");
+function isPresent(v) {
+  return v != null && (typeof v.isNil !== "function" || !v.isNil());
+}
+function run(argv) {
+  const outFile = argv[0];
+  const limit = Number(argv[1]);
+  const pb = $.NSPasteboard.generalPasteboard;
+  const rawTypes = ObjC.deepUnwrap(pb.types);
+  if (!Array.isArray(rawTypes) || rawTypes.length === 0) return "";
+  const types = new Set(rawTypes);
+
+  const rawFormats = [
+    ["public.png", "image/png"],
+    ["public.jpeg", "image/jpeg"],
+    ["com.compuserve.gif", "image/gif"],
+    ["org.webmproject.webp", "image/webp"],
   ];
+
+  // If a file was copied in Finder, prefer its resolved path before falling back to TIFF
+  // (Finder also puts the file's icon as TIFF on the pasteboard).
+  const fileUrlStr = types.has("public.file-url") ? pb.stringForType("public.file-url") : null;
+  const hasFileUrl = isPresent(fileUrlStr);
+  if (hasFileUrl) {
+    const url = $.NSURL.URLWithString(fileUrlStr);
+    const resolved = isPresent(url) ? url.filePathURL : null;
+    if (isPresent(resolved)) {
+      const path = ObjC.unwrap(resolved.path);
+      if (path) {
+        const direct = rawFormats.find(([uti]) => types.has(uti));
+        if (direct) {
+          const data = pb.dataForType(direct[0]);
+          if (isPresent(data) && Number(data.length) > 0 && Number(data.length) <= limit) {
+            if (data.writeToFileAtomically(outFile, true)) {
+              return JSON.stringify({ kind: "file", path, fallbackMime: direct[1] });
+            }
+          }
+        }
+        return JSON.stringify({ kind: "file", path });
+      }
+    }
+  }
+
+  for (const [uti, mimeType] of rawFormats) {
+    if (!types.has(uti)) continue;
+    const data = pb.dataForType(uti);
+    if (!isPresent(data)) continue;
+    const len = Number(data.length);
+    if (len === 0 || len > limit) continue;
+    if (data.writeToFileAtomically(outFile, true)) {
+      return JSON.stringify({ kind: "written", mimeType });
+    }
+  }
+
+  // Only convert TIFF when the clipboard does not hold a copied non-image Finder file (whose TIFF is its icon).
+  if (!hasFileUrl && types.has("public.tiff")) {
+    const tiff = pb.dataForType("public.tiff");
+    if (isPresent(tiff)) {
+      const rep = $.NSBitmapImageRep.imageRepWithData(tiff);
+      if (isPresent(rep)) {
+        const png = rep.representationUsingTypeProperties($.NSBitmapImageFileTypePNG, $({}));
+        if (isPresent(png)) {
+          const len = Number(png.length);
+          if (len > 0 && len <= limit && png.writeToFileAtomically(outFile, true)) {
+            return JSON.stringify({ kind: "written", mimeType: "image/png" });
+          }
+        }
+      }
+    }
+  }
+
+  return "";
+}
+`.trim();
+
+/** Resolves the JSON output of the macOS NSPasteboard reader into a PromptImage. */
+export function resolveMacClipboardImage(rawOutput: string, tempFile: string): PromptImage | undefined {
+  const trimmed = rawOutput.trim();
+  if (!trimmed) return undefined;
+  let parsed: { kind?: string; path?: string; mimeType?: string; fallbackMime?: string };
   try {
-    await run(
-      "osascript",
-      script.flatMap((line) => ["-e", line]),
-    );
-    return existsSync(file) ? fromBuffer(readFileSync(file), "image/png") : undefined;
+    parsed = JSON.parse(trimmed) as { kind?: string; path?: string; mimeType?: string; fallbackMime?: string };
+  } catch {
+    return undefined;
+  }
+  if (parsed.kind === "file" && typeof parsed.path === "string") {
+    const fromFile = readImageFile(parsed.path);
+    if (fromFile) return fromFile;
+    if (typeof parsed.fallbackMime === "string" && existsSync(tempFile)) {
+      return fromBuffer(readFileSync(tempFile), parsed.fallbackMime);
+    }
+    return undefined;
+  }
+  if (parsed.kind === "written" && typeof parsed.mimeType === "string" && existsSync(tempFile)) {
+    return fromBuffer(readFileSync(tempFile), parsed.mimeType);
+  }
+  return undefined;
+}
+
+async function macImage(): Promise<PromptImage | undefined> {
+  const file = join(tmpdir(), `ccish-clipboard-${process.pid}-${Date.now()}.img`);
+  try {
+    const output = (await run("osascript", [
+      "-l",
+      "JavaScript",
+      "-e",
+      MAC_CLIPBOARD_IMAGE_SCRIPT,
+      "--",
+      file,
+      String(IMAGE_LIMIT_BYTES),
+    ])) as string;
+    return resolveMacClipboardImage(output, file);
   } catch {
     // The clipboard holds no image.
     return undefined;

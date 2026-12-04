@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { imagePathFromPaste, readImageFile } from "./clipboard.ts";
+import { imagePathFromPaste, readImageFile, resolveMacClipboardImage } from "./clipboard.ts";
 import { directoryEntries, projectFiles, resolveMentions, withDirectories } from "./files.ts";
 
 function project(): string {
@@ -37,6 +37,47 @@ describe("imagePathFromPaste", () => {
 
   it("reads the image with its type", () => {
     expect(readImageFile(join(dir, "My Shot.png"))).toEqual({ mimeType: "image/png", data: "iVBORw==" });
+  });
+});
+
+describe("resolveMacClipboardImage", () => {
+  const dir = project();
+  const tempFile = join(dir, "clip.img");
+  writeFileSync(tempFile, Buffer.from([0x89, 0x50, 0x4e, 0x47]));
+
+  it("reads written clipboard image bytes with their declared MIME type", () => {
+    expect(resolveMacClipboardImage(JSON.stringify({ kind: "written", mimeType: "image/png" }), tempFile)).toEqual({
+      mimeType: "image/png",
+      data: "iVBORw==",
+    });
+  });
+
+  it("reads a copied Finder image file directly", () => {
+    const shot = join(dir, "My Shot.png");
+    expect(resolveMacClipboardImage(JSON.stringify({ kind: "file", path: shot }), join(dir, "missing.img"))).toEqual({
+      mimeType: "image/png",
+      data: "iVBORw==",
+    });
+  });
+
+  it("ignores a copied non-image Finder file when there is no raw image fallback", () => {
+    const code = join(dir, "src/app.ts");
+    expect(resolveMacClipboardImage(JSON.stringify({ kind: "file", path: code }), tempFile)).toBeUndefined();
+  });
+
+  it("falls back to raw clipboard bytes when a non-image file URL also carries direct image data", () => {
+    const code = join(dir, "src/app.ts");
+    expect(
+      resolveMacClipboardImage(JSON.stringify({ kind: "file", path: code, fallbackMime: "image/png" }), tempFile),
+    ).toEqual({
+      mimeType: "image/png",
+      data: "iVBORw==",
+    });
+  });
+
+  it("returns undefined on empty or malformed output", () => {
+    expect(resolveMacClipboardImage("", tempFile)).toBeUndefined();
+    expect(resolveMacClipboardImage("not-json", tempFile)).toBeUndefined();
   });
 });
 

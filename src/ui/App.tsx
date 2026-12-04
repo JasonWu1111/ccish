@@ -1169,7 +1169,14 @@ export function App({
     change((state) => insert(state, text));
   };
 
-  /** Ctrl+V: the clipboard's image when it holds one, its text otherwise. */
+  /** Reads an image from the clipboard when the agent accepts images (used for empty Cmd+V pastes). */
+  const pasteClipboardImage = async () => {
+    if (!info.acceptsImages || searchRef.current) return;
+    const image = await services.readClipboardImage?.();
+    if (image) addImage(image);
+  };
+
+  /** Ctrl+V / Cmd+V: the clipboard's image when it holds one, its text otherwise. */
   const pasteClipboard = async () => {
     const image = info.acceptsImages ? await services.readClipboardImage?.() : undefined;
     if (image) {
@@ -1205,6 +1212,12 @@ export function App({
         return;
       }
       if (current) return;
+      // Terminals such as Warp emit an empty bracketed paste (`\x1b[200~\x1b[201~`) on Cmd+V
+      // when the clipboard holds an image with no plain text.
+      if (!raw) {
+        void pasteClipboardImage();
+        return;
+      }
       pasteText(raw);
     },
     { isActive: inputActive },
@@ -1358,7 +1371,7 @@ export function App({
       startSearch();
       return;
     }
-    if (key.ctrl && input === "v") {
+    if ((key.ctrl || key.super) && input.toLowerCase() === "v") {
       void pasteClipboard();
       return;
     }
@@ -1465,7 +1478,7 @@ export function App({
       return;
     }
     // A key sequence the parser did not recognise is not text to insert.
-    if (key.ctrl || key.meta || !input || UNPARSED_SEQUENCE.test(input)) return;
+    if (key.ctrl || key.meta || key.super || !input || UNPARSED_SEQUENCE.test(input)) return;
     setKillHint(false);
     if (!now.shell && now.editor.value === "" && input.startsWith("!")) {
       setShellMode(true);

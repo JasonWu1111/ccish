@@ -114,7 +114,7 @@ ccish probe <agent>                只握手，查看 agent 声明的能力与�
 - 上下键在多行输入中移动，到第一行 / 最后一行后翻历史。输入历史按项目目录保存在 `~/.ccish/history.jsonl`，退出后仍在；Ctrl+R 搜索所有项目的历史，再按 Ctrl+R 找更早的，Esc 或 Tab 取用。
 - 键入 `@` 加路径开头列出项目中的文件与目录（git 仓库中按 git 的文件列表，不含被忽略的文件），↓ 选择，Tab 或 Enter 选中；发送时引用的文件内容（目录为其文件列表）随消息发给 agent，消息下方列出 `Read 路径 (n lines)`。
 - 以 `@../`、`@~/`、`@/` 或 `@./` 开头的路径列出该目录下的条目，项目之外的目录也可以；在目录上按 Tab 或 Enter 进入该目录，在文件上按则选中。
-- Ctrl+V 粘贴剪贴板中的图片（macOS；Linux 需要 `wl-paste` 或 `xclip`），输入框中显示 `[Image #n]`；把图片文件拖进终端同样作为图片发送。agent 不支持图片时只粘贴文字。
+- Ctrl+V（或在 Warp 等会透传粘贴事件的终端里用 Cmd+V）粘贴剪贴板中的图片（macOS；Linux 需要 `wl-paste` 或 `xclip`），输入框中显示 `[Image #n]`；把图片文件拖进终端同样作为图片发送。agent 不支持图片时只粘贴文字。
 - Esc 中断进行中的回合；有输入时连按两次 Esc 清空。Shift+Tab 切换模式（选中的模式下次启动沿用；跳过权限确认的模式除外），Ctrl+O 展开最近被折叠的输出，`/` 打开命令列表，连按两次 Ctrl+C 退出。
 - 权限面板中用数字键或上下键选择，Esc 拒绝。
 - agent 提问时输入框换成选择卡片：上下键或数字键选择，多选题 Enter 勾选、Tab 跳到 Submit；`Type something.` 输入自己的答案，`Chat about this` 或 Esc 关闭卡片直接对话。答案作为下一条消息发给 agent。
