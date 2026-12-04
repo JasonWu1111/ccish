@@ -2,6 +2,15 @@
 
 Each section is the notes of one release, as published on its [GitHub release](https://github.com/JasonWu1111/ccish/releases). The commit that sets a new version in `package.json` adds its section here: a first paragraph that sums the release up, then `### Added`, `### Changed` or `### Fixed` lists. The release workflow adds the install command and the link to the changes.
 
+## 0.1.4
+
+Reliable clipboard image pasting on macOS, including Cmd+V in Warp.
+
+### Fixed
+
+- **Paste images copied from browsers, Electron apps and Finder on macOS.** Clipboard image reading now uses AppKit's `NSPasteboard` directly instead of AppleScript `the clipboard as «class PNGf»`, which failed whenever an app also placed HTML or custom web formats on the pasteboard, or only wrote TIFF, JPEG or a Finder file URL.
+- **Cmd+V pastes images in terminals that emit an empty bracketed paste or Super+V.** Terminals such as Warp send an empty bracketed paste when pasting a clipboard image with no plain text; ccish now reads the clipboard image in that case, and also handles Kitty `Super+V` and uppercase `Ctrl+V`.
+
 ## 0.1.3
 
 `@` suggestions for paths outside the project, and interrupting right after sending.
