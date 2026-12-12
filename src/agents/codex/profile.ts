@@ -1,4 +1,5 @@
 import type { AgentProfile } from "../types.ts";
+import { CODEX_LOGO } from "./logo.ts";
 import { CODEX_NATIVE_COMMANDS } from "./native.ts";
 
 export const codex: AgentProfile = {
@@ -24,5 +25,6 @@ export const codex: AgentProfile = {
     // Codex's interface can open on dialogs of its own, such as trusting the folder.
     typeCommand: false,
   },
+  logo: CODEX_LOGO,
   modeStyles: { "read-only": "manual", auto: "acceptEdits", plan: "plan", "full-access": "bypass" },
 };

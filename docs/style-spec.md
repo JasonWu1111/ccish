@@ -23,7 +23,7 @@ The Claude Code logo and product name are not copied. Every "Claude" in interfac
 
 ### Welcome area
 
-The top of the transcript follows Claude Code's layout: on the left, the agent's own logo (the profile's `logo`; for agy, the logo from its start screen, 5 rows of half-block characters colored cell by cell); on the right, three lines vertically centered on the logo, 2 columns away from it:
+The top of the transcript follows Claude Code's layout: on the left, the agent's own logo (the profile's `logo`; for agy, the logo from its start screen, 5 rows of half-block characters colored cell by cell; for Codex, the `>_` mark its own interface puts before its name, in the same blue, drawn in 5 rows of half blocks); on the right, three lines vertically centered on the logo, 2 columns away from it:
 
 1. Agent name (bold) + ` v{version}` (`#999999`)
 2. `{model} with {effort} effort · {subscription}` (`#999999`; `with … effort` is omitted when there is no reasoning effort, and the subscription is omitted when the agent does not report one; agy's subscription comes from `_meta.antigravity.tier.name` in the `session/new` response)
