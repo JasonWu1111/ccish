@@ -71,9 +71,11 @@ export function createIdleNotifier(options: {
   };
   return {
     observe(event, before, after) {
-      if (event.type === "turn_started" || event.type === "permission_resolved") cancel();
+      if (event.type === "turn_started" || event.type === "permission_resolved" || event.type === "question_resolved")
+        cancel();
       if (event.type === "permission_request")
         later(text(tokens.text.notifyPermission), tokens.timing.permissionNotifyMs);
+      else if (event.type === "question_request") later(text(tokens.text.notifyIdle), tokens.timing.permissionNotifyMs);
       else if (before.turn.active && !after.turn.active && !after.exited)
         later(text(tokens.text.notifyIdle), tokens.timing.idleNotifyMs);
     },

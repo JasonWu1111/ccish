@@ -6,7 +6,7 @@ Thanks for helping. This guide covers setting up, the rules the code follows, ho
 
 - Node.js 22 or newer.
 - pnpm, through corepack: `corepack enable` (the version is pinned in `package.json`).
-- For end-to-end checks: [Antigravity CLI](https://antigravity.google) (`agy`) installed and signed in. Unit and replay tests do not need it.
+- For end-to-end checks: [Antigravity CLI](https://antigravity.google) (`agy`) or [Codex CLI](https://github.com/openai/codex) (`codex`) installed and signed in. Unit and replay tests do not need them.
 - For measuring Claude Code's interface: Claude Code (`claude`) installed and signed in.
 
 ```sh
@@ -25,6 +25,7 @@ pnpm typecheck
 pnpm lint                    Biome; `pnpm format` rewrites formatting
 pnpm build                   build into dist/
 pnpm accept:agy [scenario ...]               end-to-end acceptance against the real agy (uses quota)
+pnpm accept:codex [scenario ...] [--clean-home]   the same against the real codex
 pnpm monkey [--seeds 1-8 --steps 150]        random simulation against a fake agent (no quota)
 pnpm capture:claude [scenario ...]           measure the real Claude Code (uses quota)
 pnpm analyze:claude                          turn those recordings into frame files
@@ -68,8 +69,8 @@ ccish copies Claude Code's interface from measurements, not from memory. For any
 
 ## Fixing protocol behavior
 
-1. Add a fixture that reproduces the problem: `npx tsx scripts/record-acp.ts agy <scenario>` records into `fixtures/agy/` and scrubs the recording.
-2. Fix it in the agent's profile hooks when it is that agent's deviation; change the generic driver only when it does not follow the ACP specification.
+1. Add a fixture that reproduces the problem: `npx tsx scripts/record-acp.ts agy <scenario>` records into `fixtures/agy/` and scrubs the recording; for Codex, `npx tsx scripts/record-codex.ts <scenario> --clean-home` records into `fixtures/codex/` with a Codex home that leaves out your hooks, MCP servers and instructions.
+2. Fix it in the agent's profile hooks when it is that agent's deviation; change the generic driver only when it does not follow the ACP specification. Codex's protocol has a driver of its own, `src/drivers/codex/`.
 3. Before committing a fixture, read it: user paths, tokens, account names, email addresses and private code must not be in it. Record in an empty test directory.
 
 To add a new agent, follow [Adding an agent](CLAUDE.md#adding-an-agent).
@@ -81,7 +82,7 @@ To add a new agent, follow [Adding an agent](CLAUDE.md#adding-an-agent).
 | Replay, rendering and unit tests | `pnpm test` | No |
 | Random tests with more seeds | `CCISH_FUZZ_SEEDS=200 pnpm test` | No |
 | Random simulation in a pseudo-terminal | `pnpm monkey` | No |
-| End-to-end acceptance | `pnpm accept:agy [scenario ...]` | Yes |
+| End-to-end acceptance | `pnpm accept:agy [scenario ...]`, `pnpm accept:codex [scenario ...]` | Yes |
 
 When fixing an interface problem, first make a random test or an acceptance scenario reproduce it. Acceptance and the simulation keep their history and logs in a separate `CCISH_HOME`, away from your own `~/.ccish`.
 

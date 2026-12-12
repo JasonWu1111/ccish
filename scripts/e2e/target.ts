@@ -1,4 +1,5 @@
 import type tokens from "../../src/ui/style-tokens.json";
+import type { KeyName } from "../capture-claude/driver.ts";
 
 /** What differs between the agents under test; everything else is checked the same way. */
 export interface Target {
@@ -30,6 +31,27 @@ export interface Target {
   rejectEdit: { prompt: string; changed: RegExp };
   /** Messages sent during a turn join it (ACP steering extension). */
   steering: boolean;
+  /** The profile draws the agent's own logo in the welcome area; true when left out. */
+  logo?: boolean;
+  /**
+   * Shift+Tab presses from the default mode before the agent can ask questions (0 when left out), and
+   * whether it asks multiple-choice ones (true when left out).
+   */
+  questions?: { shiftTabs: number; multiSelect: boolean };
+  /**
+   * The agent's own interface, opened without typing the command: what shows it is ready, what shows
+   * it is still loading the session, and the dialogs it may open on first, with the keys a user would
+   * answer them with. agy's when left out.
+   */
+  nativeInterface?: { ready: RegExp; loading?: RegExp; dialogs: { pattern: RegExp; keys: KeyName[] }[] };
+  /** The transcript row of a plan document under review; `⏺ Plan(<name>.md)` when left out. */
+  planTitle?: RegExp;
+  /**
+   * For `--clean-home`: the environment of an agent home without the user's own hooks, MCP servers
+   * and instructions, which would otherwise reach the model and the report, and a reset that puts the
+   * home's settings back before each scenario.
+   */
+  cleanHome?(): { env: Record<string, string>; reset(): void };
   differences: string[];
   /** The built command that knows this agent, when it is not this project's own `dist/cli.js`. */
   cli?: string;

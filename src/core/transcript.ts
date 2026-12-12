@@ -105,6 +105,8 @@ export interface Transcript {
   /** The latest plan of the active turn. */
   plan?: PlanEntry[];
   permission?: PendingPermission;
+  /** Questions the running turn waits on, answered on the question card. */
+  asking?: { requestId: string; toolCallId: string };
   modes?: { current: string; available: SessionMode[] };
   config: ConfigOption[];
   commands: AvailableCommand[];
@@ -255,7 +257,7 @@ function settle(state: Transcript, agentGone = false): Transcript {
   const items = state.items.map((item) =>
     isOpen(item) && (agentGone || !item.background) ? { ...item, status: "failed" as const, interrupted: true } : item,
   );
-  const { permission: _permission, plan: _plan, ...rest } = state;
+  const { permission: _permission, plan: _plan, asking: _asking, ...rest } = state;
   return { ...rest, items, turn: IDLE_TURN };
 }
 
@@ -341,6 +343,13 @@ export function reduce(state: Transcript, event: AgentEvent): Transcript {
       return declined
         ? updateTool(rest, permission.toolCallId, (item) => ({ ...item, rejected: true, status: "failed" }))
         : rest;
+    }
+    case "question_request":
+      return { ...acknowledge(state), asking: { requestId: event.requestId, toolCallId: event.toolCallId } };
+    case "question_resolved": {
+      if (state.asking?.requestId !== event.requestId) return state;
+      const { asking: _asking, ...rest } = state;
+      return rest;
     }
     case "session_switched":
       // Ids keep counting so items of the new session never share a key with what was shown before.

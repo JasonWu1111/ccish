@@ -22,6 +22,55 @@ describe("toBlocks", () => {
   });
 });
 
+describe("questions asked within a turn", () => {
+  const asked: AgentEvent[] = [
+    { type: "turn_started", prompt: "hi", at: 0 },
+    {
+      type: "tool_call",
+      id: "q1",
+      fields: {
+        kind: "other",
+        status: "pending",
+        summary: {
+          label: "Question",
+          questions: [{ question: "Which language?", options: [{ label: "TypeScript" }], multiSelect: false }],
+        },
+      },
+    },
+    { type: "question_request", requestId: "7", toolCallId: "q1" },
+  ];
+  const answered = (answers: { question: string; answer: string }[]): AgentEvent[] => [
+    { type: "question_resolved", requestId: "7" },
+    {
+      type: "tool_call_update",
+      id: "q1",
+      fields: {
+        status: "completed",
+        summary: {
+          label: "Question",
+          questions: [{ question: "Which language?", options: [{ label: "TypeScript" }], multiSelect: false }],
+          answers,
+        },
+      },
+    },
+  ];
+
+  it("keeps the request open until it is answered, or the turn ends", () => {
+    const waiting = run(asked);
+    expect(waiting.asking).toEqual({ requestId: "7", toolCallId: "q1" });
+    expect(run([...asked, ...answered([])]).asking).toBeUndefined();
+    expect(reduce(waiting, { type: "turn_ended", stopReason: "cancelled", at: 1 }).asking).toBeUndefined();
+  });
+
+  it("shows the answers as the answer record, and withdrawn questions not at all", () => {
+    const record = toBlocks(
+      run([...asked, ...answered([{ question: "Which language?", answer: "TypeScript" }])]).items,
+    );
+    expect(record.map((block) => block.kind)).toEqual(["user", "answers"]);
+    expect(toBlocks(run([...asked, ...answered([])]).items).map((block) => block.kind)).toEqual(["user"]);
+  });
+});
+
 describe("settledCount", () => {
   it("keeps the streaming reply and open tools out of the scrollback while the turn runs", () => {
     const transcript = run([

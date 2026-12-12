@@ -2,8 +2,8 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { agy } from "../../agents/agy/profile.ts";
 import type { AgentProfile } from "../../agents/types.ts";
+import type { RecordedMessage } from "../recording.ts";
 import { asRecord, capabilitiesFromInitialize } from "./capabilities.ts";
-import type { RecordedMessage } from "./recording.ts";
 
 function handshakeFrom(agentId: string) {
   const messages = readFileSync(new URL(`../../../fixtures/${agentId}/handshake.ndjson`, import.meta.url), "utf8")
