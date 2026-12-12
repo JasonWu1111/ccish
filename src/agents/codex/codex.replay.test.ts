@@ -22,7 +22,7 @@ describe("codex markdown reply", () => {
 
   it("reads the session's modes, models and commands", () => {
     expect(transcript.sessionId).toBeTruthy();
-    expect(transcript.modes?.available.map((mode) => mode.id)).toEqual(["read-only", "auto", "plan"]);
+    expect(transcript.modes?.available.map((mode) => mode.id)).toEqual(["read-only", "auto", "auto-review", "plan"]);
     // The thread's model comes from a provider of the user's config, not from Codex's catalog: it is
     // kept first in the list, and without known efforts there is no effort option.
     expect(transcript.config.map((option) => option.category)).toEqual(["model"]);
@@ -282,5 +282,19 @@ describe("codex subagents (multi-agent v2)", () => {
       }
     }
     expect(ends).toBeGreaterThan(1);
+  });
+});
+
+describe("codex Approve for me", () => {
+  const entries = readFixture("codex", "auto-review");
+  const { events, transcript } = replay(codex, "auto-review");
+
+  it("sends Codex's automatic reviewer with the turn, and the reviewer answers in the user's place", () => {
+    const start = entries.find((entry) => entry.dir === "out" && entry.msg.method === "turn/start");
+    expect(pick(start?.msg.params, "approvalsReviewer")).toBe("auto_review");
+    expect(entries.some((entry) => entry.msg.method === "item/autoApprovalReview/completed")).toBe(true);
+    expect(events.some((event) => event.type === "permission_request")).toBe(false);
+    const command = tools(transcript).find((item) => item.summary?.label === "Bash");
+    expect(command?.status).toBe("completed");
   });
 });

@@ -25,7 +25,9 @@ import {
   PLAN,
   PRESETS,
   parseModels,
+  parseRequirements,
   presetOf,
+  type Requirements,
   readyEvents,
   threadState,
   turnEndEvent,
@@ -94,6 +96,7 @@ export class CodexSession implements DriverSession {
   /** Settings the user changed in this thread, sent with every turn from then on. */
   private overrides = { mode: false, model: false };
   private fullAccess = false;
+  private requirements: Requirements = {};
   private tokensTotal: number | undefined;
   capabilities: Capabilities;
   readonly handshake: Readonly<Record<string, unknown>>;
@@ -160,6 +163,7 @@ export class CodexSession implements DriverSession {
       const ready = new CodexSession(options, agent, rpc, emit, () => recorder?.save(), record);
       await ready.checkSignIn();
       await ready.readModels();
+      await ready.readRequirements();
       session = ready;
       for (const run of early.splice(0)) run();
       void agent.exited.then((exit) => ready.handleExit(exit));
@@ -193,6 +197,15 @@ export class CodexSession implements DriverSession {
       if (typeof cursor !== "string") break;
     }
     this.models = models;
+  }
+
+  /** What Codex's managed policy allows; an older app-server without the request allows everything. */
+  private async readRequirements(): Promise<void> {
+    try {
+      this.requirements = parseRequirements(await this.rpc.request("configRequirements/read", {}));
+    } catch {
+      this.requirements = {};
+    }
   }
 
   get sessionId(): string | undefined {
@@ -315,7 +328,7 @@ export class CodexSession implements DriverSession {
     // images; Codex and the provider decide.
     const images = this.models.find((entry) => entry.id === this.model)?.images ?? true;
     this.capabilities = { ...this.capabilities, prompt: { ...this.capabilities.prompt, image: images } };
-    this.emitAll(readyEvents(state, this.models));
+    this.emitAll(readyEvents(state, this.models, this.requirements));
   }
 
   private modeId(): string {
@@ -398,7 +411,10 @@ export class CodexSession implements DriverSession {
     }
     if (this.overrides.mode) {
       const preset = PRESETS[this.preset];
-      if (preset) settings.approvalPolicy = preset.approvalPolicy;
+      if (preset) {
+        settings.approvalPolicy = preset.approvalPolicy;
+        settings.approvalsReviewer = preset.approvalsReviewer;
+      }
       settings.collaborationMode = {
         mode: this.planning ? PLAN : "default",
         settings: { model: this.model, reasoning_effort: this.effort ?? null, developer_instructions: null },
@@ -613,7 +629,8 @@ export class CodexSession implements DriverSession {
   // ------------------------------------------------------------------------------------ settings
 
   async setMode(modeId: string): Promise<void> {
-    if (!modeList(this.fullAccess).some((mode) => mode.id === modeId)) throw new Error(`unknown mode ${modeId}`);
+    if (!modeList(this.fullAccess, this.requirements).some((mode) => mode.id === modeId))
+      throw new Error(`unknown mode ${modeId}`);
     if (modeId === PLAN) this.planning = true;
     else {
       this.planning = false;
@@ -647,11 +664,11 @@ export class CodexSession implements DriverSession {
     const effort = text(pick(settings, "effort"));
     const sandbox = pick(settings, "sandboxPolicy");
     const planning = pick(settings, "collaborationMode", "mode") === PLAN;
+    const previous = this.modeId();
     if (sandbox !== undefined) {
       this.sandbox = sandbox;
-      this.preset = presetOf(sandbox);
+      this.preset = presetOf(sandbox, pick(settings, "approvalsReviewer"));
     }
-    const previous = this.modeId();
     this.planning = planning;
     if (this.modeId() !== previous) this.emit({ type: "mode", current: this.modeId() });
     if ((model && model !== this.model) || (effort && effort !== this.effort)) {

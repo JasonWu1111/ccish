@@ -10,6 +10,8 @@ import { answersOfResponse, CodexTranslator, optionOfResponse, type PendingReque
 import {
   type CodexModel,
   parseModels,
+  parseRequirements,
+  type Requirements,
   readyEvents,
   type ThreadState,
   threadState,
@@ -156,6 +158,7 @@ function replayCodex(entries: readonly Entry[]): AgentEvent[] {
   const requests = new Map<unknown, { method: string; params: unknown }>();
   const pending = new Map<string, PendingRequest>();
   let models: CodexModel[] = [];
+  let requirements: Requirements = {};
   let resumed: ThreadState | undefined;
   let turns: unknown[] = [];
   let tokens: number | undefined;
@@ -164,7 +167,7 @@ function replayCodex(entries: readonly Entry[]): AgentEvent[] {
   const ready = (state: ThreadState) => {
     translator.reset(state.threadId);
     tokens = undefined;
-    for (const event of readyEvents(state, models)) emit(event);
+    for (const event of readyEvents(state, models, requirements)) emit(event);
   };
 
   for (const { t, dir, msg } of entries) {
@@ -236,6 +239,7 @@ function replayCodex(entries: readonly Entry[]): AgentEvent[] {
     if (!request) continue;
     const result = msg.result;
     if (request.method === "model/list") models = [...models, ...parseModels(pick(result, "data"))];
+    if (request.method === "configRequirements/read") requirements = parseRequirements(result);
     if (request.method === "thread/start") {
       const state = threadState(result);
       if (state) ready(state);

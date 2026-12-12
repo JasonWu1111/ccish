@@ -81,10 +81,11 @@ const TARGETS: Record<string, Target> = {
     // The capture workspace is not a trusted project, so Codex starts read-only (manual mode).
     modeCycle: [
       { text: "⏵⏵ accept edits on", role: "mode.acceptEdits" },
+      { text: "⏵⏵ auto mode on", role: "mode.auto" },
       { text: "⏸ plan mode on", role: "mode.plan" },
       { text: "⏸ manual mode on", role: "mode.manual" },
     ],
-    planShiftTabs: 2,
+    planShiftTabs: 3,
     planReview: "document",
     planTitle: /^⏺ Plan$/u,
     skip: {
@@ -112,14 +113,14 @@ const TARGETS: Record<string, Target> = {
     },
     steering: true,
     // Codex asks questions only in plan mode, and only single-choice ones.
-    questions: { shiftTabs: 2, multiSelect: false },
+    questions: { shiftTabs: 3, multiSelect: false },
     cleanHome: () => {
       const home = cleanCodexHome();
       return { env: { CODEX_HOME: home }, reset: () => resetCodexHome(home) };
     },
     differences: [
       "- Codex speaks its own app-server protocol rather than ACP; ccish has a driver for it, so the session reads and handles the same way.",
-      "- Modes follow Codex's permission presets: Read Only (manual mode), Default (accept edits: Codex edits the workspace and runs sandboxed commands without asking) and Plan; Full Access shows as bypass mode only in a session started with `--dangerously-skip-permissions`. Codex asks only when a command or edit needs more than its sandbox allows, so ordinary read-only commands run without a permission panel.",
+      "- Modes follow Codex's permission presets: Read Only (manual mode), Default (accept edits: Codex edits the workspace and runs sandboxed commands without asking), Approve for me (auto mode: Codex's automatic reviewer answers requests for more access) and Plan; Full Access shows as bypass mode only in a session started with `--dangerously-skip-permissions`. Codex asks only when a command or edit needs more than its sandbox allows, so ordinary read-only commands run without a permission panel.",
       "- Codex asks questions (`request_user_input`) only in plan mode, and only single-choice ones; the turn waits for the answer, which goes back to that turn rather than as a new message.",
       "- A proposed plan is a document with no file name; choosing Yes, implement this plan leaves plan mode, as Codex's own interface does.",
       "- `/compact` and `/review` run Codex's own requests for them. Commands that exist only in Codex's own interface (such as `/status`, `/mcp`, `/skills`) open it on the alternate screen after a confirmation; ccish does not type the command there, since Codex can open on dialogs of its own.",

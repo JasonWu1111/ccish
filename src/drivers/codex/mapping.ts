@@ -447,28 +447,53 @@ export function configOptionsFor(
 
 /** The permission presets of Codex's own interface, plus plan mode. */
 export interface PermissionPreset {
-  approvalPolicy: JsonValue;
+  approvalPolicy: "on-request" | "never";
+  /** Who answers requests for more access: the user, or Codex's automatic reviewer. */
+  approvalsReviewer: "user" | "auto_review";
+  /** The sandbox as Codex's config and managed policy name it. */
+  sandboxMode: "read-only" | "workspace-write" | "danger-full-access";
   sandbox: JsonValue;
 }
 
 export const READ_ONLY = "read-only";
 export const AUTO = "auto";
+export const AUTO_REVIEW = "auto-review";
 export const PLAN = "plan";
 export const FULL_ACCESS = "full-access";
 
+const WORKSPACE_WRITE = {
+  type: "workspaceWrite",
+  writableRoots: [],
+  networkAccess: false,
+  excludeTmpdirEnvVar: false,
+  excludeSlashTmp: false,
+};
+
 export const PRESETS: Readonly<Record<string, PermissionPreset>> = {
-  [READ_ONLY]: { approvalPolicy: "on-request", sandbox: { type: "readOnly", networkAccess: false } },
+  [READ_ONLY]: {
+    approvalPolicy: "on-request",
+    approvalsReviewer: "user",
+    sandboxMode: "read-only",
+    sandbox: { type: "readOnly", networkAccess: false },
+  },
   [AUTO]: {
     approvalPolicy: "on-request",
-    sandbox: {
-      type: "workspaceWrite",
-      writableRoots: [],
-      networkAccess: false,
-      excludeTmpdirEnvVar: false,
-      excludeSlashTmp: false,
-    },
+    approvalsReviewer: "user",
+    sandboxMode: "workspace-write",
+    sandbox: WORKSPACE_WRITE,
   },
-  [FULL_ACCESS]: { approvalPolicy: "never", sandbox: { type: "dangerFullAccess" } },
+  [AUTO_REVIEW]: {
+    approvalPolicy: "on-request",
+    approvalsReviewer: "auto_review",
+    sandboxMode: "workspace-write",
+    sandbox: WORKSPACE_WRITE,
+  },
+  [FULL_ACCESS]: {
+    approvalPolicy: "never",
+    approvalsReviewer: "user",
+    sandboxMode: "danger-full-access",
+    sandbox: { type: "dangerFullAccess" },
+  },
 };
 
 const MODE_LIST: readonly SessionMode[] = [
@@ -484,6 +509,12 @@ const MODE_LIST: readonly SessionMode[] = [
     description:
       "Codex can read and edit files in the current workspace, and run commands. Approval is required to access the internet or edit other files.",
   },
+  {
+    id: AUTO_REVIEW,
+    name: "Approve for me",
+    description:
+      "As Default, but Codex's automatic reviewer weighs each request for more access and approves or denies it in your place.",
+  },
   { id: PLAN, name: "Plan", description: "Codex plans the work and asks before it changes anything." },
   {
     id: FULL_ACCESS,
@@ -492,20 +523,61 @@ const MODE_LIST: readonly SessionMode[] = [
   },
 ];
 
-/** The preset a thread's sandbox corresponds to. */
-export function presetOf(sandbox: unknown): string {
+/** The preset a thread's sandbox and approvals reviewer correspond to. */
+export function presetOf(sandbox: unknown, reviewer?: unknown): string {
   const type = pick(sandbox, "type");
   if (type === "dangerFullAccess") return FULL_ACCESS;
   if (type === "readOnly") return READ_ONLY;
-  return AUTO;
+  return reviewer === "auto_review" ? AUTO_REVIEW : AUTO;
 }
 
 /**
- * The modes to cycle through. Full access, which asks for nothing, is offered only when the session
- * already runs with it: started with `--dangerously-skip-permissions` or set so in Codex's config.
+ * What Codex's managed policy allows (`configRequirements/read`): approval policies, reviewers and
+ * sandbox modes. A list left out allows everything.
  */
-export function modeList(fullAccess: boolean): SessionMode[] {
-  return MODE_LIST.filter((mode) => mode.id !== FULL_ACCESS || fullAccess);
+export interface Requirements {
+  approvalPolicies?: readonly unknown[];
+  reviewers?: readonly unknown[];
+  sandboxModes?: readonly unknown[];
+}
+
+export function parseRequirements(response: unknown): Requirements {
+  const requirements = pick(response, "requirements");
+  const allowed = (key: string) => {
+    const value = pick(requirements, key);
+    return Array.isArray(value) ? { [key]: value } : {};
+  };
+  const { allowedApprovalPolicies, allowedApprovalsReviewers, allowedSandboxModes } = {
+    ...allowed("allowedApprovalPolicies"),
+    ...allowed("allowedApprovalsReviewers"),
+    ...allowed("allowedSandboxModes"),
+  } as Record<string, unknown[] | undefined>;
+  return {
+    ...(allowedApprovalPolicies ? { approvalPolicies: allowedApprovalPolicies } : {}),
+    ...(allowedApprovalsReviewers ? { reviewers: allowedApprovalsReviewers } : {}),
+    ...(allowedSandboxModes ? { sandboxModes: allowedSandboxModes } : {}),
+  };
+}
+
+function presetAllowed(preset: PermissionPreset, requirements: Requirements): boolean {
+  return (
+    (requirements.approvalPolicies?.includes(preset.approvalPolicy) ?? true) &&
+    (requirements.reviewers?.includes(preset.approvalsReviewer) ?? true) &&
+    (requirements.sandboxModes?.includes(preset.sandboxMode) ?? true)
+  );
+}
+
+/**
+ * The modes to cycle through: the presets Codex's managed policy allows, and plan mode. Full access,
+ * which asks for nothing, is offered only when the session already runs with it: started with
+ * `--dangerously-skip-permissions` or set so in Codex's config.
+ */
+export function modeList(fullAccess: boolean, requirements: Requirements = {}): SessionMode[] {
+  return MODE_LIST.filter((mode) => {
+    if (mode.id === FULL_ACCESS && !fullAccess) return false;
+    const preset = PRESETS[mode.id];
+    return !preset || presetAllowed(preset, requirements);
+  });
 }
 
 // ---------------------------------------------------------------------------------------- threads
@@ -522,7 +594,7 @@ export interface ThreadState {
   model: string;
   effort?: string;
   sandbox: unknown;
-  /** The permission preset the sandbox corresponds to. */
+  /** The permission preset the sandbox and the approvals reviewer correspond to. */
   preset: string;
   planning: boolean;
   title?: string;
@@ -540,19 +612,24 @@ export function threadState(response: unknown): ThreadState | undefined {
     model: text(pick(response, "model")) ?? text(pick(thread, "model")) ?? "",
     ...(effort ? { effort } : {}),
     sandbox,
-    preset: presetOf(sandbox),
+    preset: presetOf(sandbox, pick(response, "approvalsReviewer")),
     planning: pick(response, "collaborationMode", "mode") === PLAN,
     ...(title ? { title } : {}),
   };
 }
 
 /** The events that announce a thread: the session with its modes and options, its commands, its title. */
-export function readyEvents(state: ThreadState, models: readonly CodexModel[]): AgentEvent[] {
+export function readyEvents(
+  state: ThreadState,
+  models: readonly CodexModel[],
+  requirements: Requirements = {},
+): AgentEvent[] {
+  const available = modeList(state.preset === FULL_ACCESS, requirements);
   const events: AgentEvent[] = [
     {
       type: "session_ready",
       sessionId: state.threadId,
-      modes: { current: state.planning ? PLAN : state.preset, available: modeList(state.preset === FULL_ACCESS) },
+      modes: { current: state.planning ? PLAN : state.preset, available },
       config: configOptionsFor(models, state.model, state.effort),
     },
     { type: "commands", commands: COMMANDS },

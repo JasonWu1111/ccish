@@ -44,6 +44,28 @@ export interface ServerRequestOutcome {
   reply?: { result: unknown } | { error: { code: number; message: string } };
 }
 
+/** How an automatic review that did not approve ended, for its notice. */
+const REVIEW_ENDS: Record<string, string> = { denied: "denied", timedOut: "timed out" };
+
+/**
+ * The automatic reviewer of Approve for me answers requests in the user's place. What it approves goes
+ * ahead quietly, as in Claude Code's auto mode; what it denies, or did not decide in time, is noted.
+ */
+function autoReviewNotice(review: unknown): AgentEvent[] {
+  const status = pick(review, "status");
+  const end = typeof status === "string" ? REVIEW_ENDS[status] : undefined;
+  if (!end) return [];
+  const risk = text(pick(review, "riskLevel"));
+  const rationale = text(pick(review, "rationale"));
+  return [
+    {
+      type: "notice",
+      tone: "warning",
+      text: `Auto-review ${end} the request${risk ? ` (risk: ${risk})` : ""}${rationale ? `: ${rationale}` : ""}`,
+    },
+  ];
+}
+
 /** Subagent states that mean it is done with its task. */
 const AGENT_ENDED = new Set(["completed", "errored", "interrupted", "shutdown"]);
 
@@ -426,6 +448,8 @@ export class CodexTranslator {
       }
       case "warning":
         return this.warning(text(pick(params, "message")));
+      case "item/autoApprovalReview/completed":
+        return autoReviewNotice(pick(params, "review"));
       default:
         return [];
     }

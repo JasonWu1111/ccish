@@ -26,5 +26,11 @@ export const codex: AgentProfile = {
     typeCommand: false,
   },
   logo: CODEX_LOGO,
-  modeStyles: { "read-only": "manual", auto: "acceptEdits", plan: "plan", "full-access": "bypass" },
+  modeStyles: {
+    "read-only": "manual",
+    auto: "acceptEdits",
+    "auto-review": "auto",
+    plan: "plan",
+    "full-access": "bypass",
+  },
 };
