@@ -111,7 +111,6 @@ const TARGETS: Record<string, Target> = {
       changed: /multiply/u,
     },
     steering: true,
-    logo: false,
     // Codex asks questions only in plan mode, and only single-choice ones.
     questions: { shiftTabs: 2, multiSelect: false },
     cleanHome: () => {
