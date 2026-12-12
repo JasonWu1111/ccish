@@ -1,7 +1,7 @@
 import type { Detection } from "../agents/detect.ts";
 import type { AgentProfile } from "../agents/types.ts";
 import type { Capabilities } from "../core/capabilities.ts";
-import type { ProbeResult } from "../drivers/acp/probe.ts";
+import type { ProbeResult } from "../drivers/types.ts";
 import { type ColorRole, glyphs, type Painter } from "../ui/theme.ts";
 import { tildify } from "./paths.ts";
 
@@ -98,7 +98,7 @@ export function formatProbe(p: Painter, detection: Detection, result: ProbeResul
     ...detection.profile.launchArgs,
   ].join(" ");
   const summary = p.color(
-    `${command} · ACP v${capabilities.protocolVersion} · handshake ${(result.elapsedMs / 1000).toFixed(1)}s`,
+    `${command} · ${result.protocol} · handshake ${(result.elapsedMs / 1000).toFixed(1)}s`,
     "text.secondary",
   );
   const auth = capabilities.authMethods.map(

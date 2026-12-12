@@ -1,7 +1,7 @@
 import type { AgentProfile } from "../../agents/types.ts";
 import type { AgentEvent } from "../../core/events.ts";
 import { pick } from "../../core/json.ts";
-import { placeEventDiffs } from "./diff-context.ts";
+import { placeEventDiffs } from "../diff-context.ts";
 import { mapSessionUpdate, permissionOptions, toolFields } from "./mapping.ts";
 
 export interface EventPipeline {

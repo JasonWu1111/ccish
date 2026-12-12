@@ -1,7 +1,7 @@
 {
   "name": "ccish",
   "version": "0.1.4",
-  "description": "Use agent CLIs such as the Google Antigravity CLI with a Claude Code style terminal interface, over the Agent Client Protocol",
+  "description": "Use agent CLIs such as the Google Antigravity CLI and the OpenAI Codex CLI with a Claude Code style terminal interface",
   "license": "MIT",
   "author": "JasonWu1111",
   "repository": {
@@ -22,6 +22,7 @@
     "terminal",
     "tui",
     "antigravity",
+    "codex",
     "ink"
   ],
   "type": "module",
@@ -65,6 +66,7 @@
     "capture:claude": "tsx scripts/capture-claude/run.ts",
     "analyze:claude": "tsx scripts/capture-claude/analyze.ts",
     "accept:agy": "pnpm build && tsx scripts/e2e/acceptance.ts",
+    "accept:codex": "pnpm build && tsx scripts/e2e/acceptance.ts --agent codex",
     "monkey": "pnpm build && tsx scripts/e2e/monkey.ts"
   },
   "pnpm": {

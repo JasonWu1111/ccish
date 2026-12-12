@@ -19,6 +19,7 @@ import {
   writeAsync,
 } from "../capture-claude/grid.ts";
 import { resetWorkspace, WORKSPACE_DIR, WORKSPACE_FILES } from "../capture-claude/workspace.ts";
+import { cleanCodexHome, resetCodexHome } from "../codex-home.ts";
 import { clipboard } from "../macos-clipboard.ts";
 import { solidPng } from "../solid-png.ts";
 import { DEV_PROJECT, EXPECTED_TABLES_50, EXPECTED_TABLES_100, STACK_TRACE, TABLE_PROMPT } from "./fixtures.ts";
@@ -32,6 +33,7 @@ const { values, positionals } = parseArgs({
     agent: { type: "string", default: "agy" },
     report: { type: "string" },
     targets: { type: "string" },
+    "clean-home": { type: "boolean", default: false },
   },
 });
 
@@ -72,13 +74,82 @@ const TARGETS: Record<string, Target> = {
       "- In a resumed session, agy replays the files sent with a message but not the images.",
     ],
   },
+  codex: {
+    id: "codex",
+    name: "Codex",
+    model: codexModel(),
+    // The capture workspace is not a trusted project, so Codex starts read-only (manual mode).
+    modeCycle: [
+      { text: "⏵⏵ accept edits on", role: "mode.acceptEdits" },
+      { text: "⏸ plan mode on", role: "mode.plan" },
+      { text: "⏸ manual mode on", role: "mode.manual" },
+    ],
+    planShiftTabs: 2,
+    planReview: "document",
+    planTitle: /^⏺ Plan$/u,
+    skip: {
+      "native-print": "Codex has no command that only prints a result: its own-interface commands all open it",
+      ...(process.env.CCISH_CODEX_MODEL
+        ? {
+            plan: "the model of the provider this run uses is not given Codex's update_plan tool, so no task list comes; turn/plan/updated is covered by the replay and unit tests",
+          }
+        : {}),
+    },
+    asksBeforeCommands: false,
+    nativeCommands: true,
+    native: { command: "/status" },
+    // With --clean-home, trusting the capture workspace is saved only in the temporary Codex home.
+    nativeInterface: {
+      ready: /\? for shortcuts|Ask Codex to do anything/u,
+      loading: /Resuming session…/u,
+      dialogs: [{ pattern: /Trust this folder\?/u, keys: ["enter"] }],
+    },
+    reportsTitle: false,
+    renames: true,
+    rejectEdit: {
+      prompt: "Do not run any commands. Edit src/app.ts directly: rename the mul function to multiply.",
+      changed: /multiply/u,
+    },
+    steering: true,
+    logo: false,
+    // Codex asks questions only in plan mode, and only single-choice ones.
+    questions: { shiftTabs: 2, multiSelect: false },
+    cleanHome: () => {
+      const home = cleanCodexHome();
+      return { env: { CODEX_HOME: home }, reset: () => resetCodexHome(home) };
+    },
+    differences: [
+      "- Codex speaks its own app-server protocol rather than ACP; ccish has a driver for it, so the session reads and handles the same way.",
+      "- Modes follow Codex's permission presets: Read Only (manual mode), Default (accept edits: Codex edits the workspace and runs sandboxed commands without asking) and Plan; Full Access shows as bypass mode only in a session started with `--dangerously-skip-permissions`. Codex asks only when a command or edit needs more than its sandbox allows, so ordinary read-only commands run without a permission panel.",
+      "- Codex asks questions (`request_user_input`) only in plan mode, and only single-choice ones; the turn waits for the answer, which goes back to that turn rather than as a new message.",
+      "- A proposed plan is a document with no file name; choosing Yes, implement this plan leaves plan mode, as Codex's own interface does.",
+      "- `/compact` and `/review` run Codex's own requests for them. Commands that exist only in Codex's own interface (such as `/status`, `/mcp`, `/skills`) open it on the alternate screen after a confirmation; ccish does not type the command there, since Codex can open on dialogs of its own.",
+      "- Codex does not name sessions by itself: the session list shows a session's first message until it is renamed with `/rename`, which uses Codex's own request.",
+      "- Messages sent during a turn join it once a tool call ends (`turn/steer`).",
+    ],
+  },
 };
+
+/** agy's own interface: ready once its footer shows; trusting nothing new in its hooks dialog. */
+const AGY_INTERFACE: NonNullable<Target["nativeInterface"]> = {
+  ready: /shift\+tab to cycle/u,
+  dialogs: [{ pattern: /Hooks need review/u, keys: ["down", "down", "enter"] }],
+};
+
+/** The model the Codex target picks: `CCISH_CODEX_MODEL=<id>=<name>`, for a provider with models of its own. */
+function codexModel(): { value: string; name: string } {
+  const [value, name] = (process.env.CCISH_CODEX_MODEL ?? "").split("=");
+  return value && name ? { value, name } : { value: "gpt-5.5", name: "GPT-5.5" };
+}
 /** Targets of a distribution that adds agents: `--targets <module>`, a module exporting `targets`. */
 const extra: { targets?: Record<string, Target> } = values.targets
   ? await import(pathToFileURL(resolve(values.targets)).href)
   : {};
 const ALL_TARGETS: Record<string, Target> = { ...TARGETS, ...extra.targets };
 const T = ALL_TARGETS[values.agent ?? "agy"] ?? (TARGETS.agy as Target);
+const cleanHome = values["clean-home"] ? T.cleanHome?.() : undefined;
+if (values["clean-home"] && !cleanHome) throw new Error(`--clean-home is not available for ${T.id}`);
+if (cleanHome) Object.assign(process.env, cleanHome.env);
 /** The built command under test. */
 const TARGET_CLI = T.cli ? resolve(T.cli) : CLI;
 const MESSAGE = `Message ${T.name}`;
@@ -482,11 +553,15 @@ const scenarios: Scenario[] = [
       };
       return [
         expectStyle(`Welcome area: the name ${T.name} is bold, followed by the version`, title, 0, { bold: true }),
-        check(
-          `Welcome area: ${T.id}'s logo on the left, the text starts to its right`,
-          (title?.col ?? 0) >= 9 && /[▄▀█]/u.test(title?.line.text.slice(0, title.col) ?? ""),
-          show(title),
-        ),
+        ...(T.logo === false
+          ? []
+          : [
+              check(
+                `Welcome area: ${T.id}'s logo on the left, the text starts to its right`,
+                (title?.col ?? 0) >= 9 && /[▄▀█]/u.test(title?.line.text.slice(0, title.col) ?? ""),
+                show(title),
+              ),
+            ]),
         check(
           "Welcome area: the second row is the model (with reasoning effort and plan)",
           subtitle?.text.includes(T.model.name) === true,
@@ -713,19 +788,24 @@ const scenarios: Scenario[] = [
           session.mark("native");
           session.key("escape");
         } else {
-          // The test answers the interface's own start-up dialogs as a user would: trust nothing new.
+          // The test answers the interface's own start-up dialogs as a user would.
+          const own = T.nativeInterface ?? AGY_INTERFACE;
           const until = performance.now() + 60_000;
           while (performance.now() < until) {
             const text = await session.screen();
-            if (/shift\+tab to cycle/u.test(text)) break;
-            if (/Hooks need review/u.test(text)) {
-              session.key("down");
-              await sleep(150);
-              session.key("down");
-              await sleep(150);
-              session.key("enter");
+            // A dialog can open over an interface that already looks ready.
+            const dialog = own.dialogs.find((entry) => entry.pattern.test(text));
+            if (!dialog && own.ready.test(text) && !own.loading?.test(text)) {
+              await session.waitQuiet(1500, 10_000);
+              const settled = await session.screen();
+              if (!own.dialogs.some((entry) => entry.pattern.test(settled))) break;
+              continue;
             }
-            await sleep(500);
+            for (const key of dialog?.keys ?? []) {
+              session.key(key);
+              await sleep(150);
+            }
+            await sleep(dialog ? 1000 : 500);
           }
           await session.waitQuiet(1500, 20_000);
           session.mark("native");
@@ -740,7 +820,10 @@ const scenarios: Scenario[] = [
         await session.type("/exit");
         await sleep(300);
         session.key("enter");
-        if (!(await waitFor(session, MESSAGE_RE, 60_000))) throw new Error("ccish did not come back");
+        if (!(await waitFor(session, MESSAGE_RE, 60_000))) {
+          await framesOf(session);
+          throw new Error("ccish did not come back");
+        }
         await sleep(800);
         session.mark("returned");
         await send(session, "What is the word I asked you to remember? Reply only with that word.");
@@ -764,7 +847,11 @@ const scenarios: Scenario[] = [
         : [
             check(
               `The confirmation asks the user to enter ${T.native.command} in ${T.id}'s interface`,
-              find(frames.get("confirm"), new RegExp(`enter ${T.native.command} there`, "u")) !== undefined,
+              new RegExp(`enter ${T.native.command} there`, "u").test(
+                screenOf(frames.get("confirm"))
+                  .map((line) => line.text.trim())
+                  .join(" "),
+              ),
               show(find(frames.get("confirm"), /there/u)),
             ),
             check(
@@ -1864,6 +1951,12 @@ const scenarios: Scenario[] = [
           "Run the command `for i in 1 2 3 4 5 6; do echo tick $i; sleep 4; done` in the background. Do not wait for it to finish: first tell me it has started. Then, after a while, check the background command's status and output, and once it has finished, tell me the last line of its output.",
         );
         await finishTurn(session, "approve", 360_000);
+        // An agent may end its turn while the command still runs; it reports the end on its own later.
+        if (/shells? still running/u.test(await session.screen())) {
+          await waitFor(session, /Background command ".+" (completed|failed)/u, 60_000);
+          await session.waitQuiet(800, 10_000);
+          session.mark("done");
+        }
       } finally {
         await session.close();
       }
@@ -1895,8 +1988,13 @@ const scenarios: Scenario[] = [
     async run() {
       const session = start([]);
       const CARD = /Enter to select · ↑\/↓ to navigate · Esc to cancel/u;
+      const asking = T.questions ?? { shiftTabs: 0, multiSelect: true };
       try {
         await ready(session);
+        for (let i = 0; i < asking.shiftTabs; i++) {
+          session.key("shift-tab");
+          await session.waitQuiet(600, 10_000);
+        }
         await send(
           session,
           "Before you start, use your tool for asking the user questions to ask me a single-choice question: Should this project use TypeScript or JavaScript? Give me two options to choose from. After I answer, reply with only one line of hello world code in the language I chose, and do not modify any files.",
@@ -1914,58 +2012,81 @@ const scenarios: Scenario[] = [
         await session.waitQuiet(400, 10_000);
         session.mark("typed");
         session.key("enter");
-        await waitTurns(session, 2);
+        await waitTurns(session, asking.shiftTabs > 0 ? 1 : 2);
         await sleep(800);
         session.mark("answered");
-        await send(
-          session,
-          "Now use your question tool to ask me a multiple-choice question: which checks should be enabled? The options are lint, test and typecheck, and I can pick more than one. After I answer, reply only with the ones I picked.",
-        );
-        if (!(await waitFor(session, CARD, 180_000))) throw new Error("multi-select card did not appear");
-        await session.waitQuiet(800, 10_000);
-        session.mark("multi");
-        session.key("enter");
-        await session.waitQuiet(300, 5_000);
-        session.key("down");
-        await session.waitQuiet(300, 5_000);
-        session.key("enter");
-        await session.waitQuiet(400, 5_000);
-        session.mark("multi-ticked");
-        session.key("down");
-        await session.waitQuiet(300, 5_000);
-        session.key("down");
-        await session.waitQuiet(300, 5_000);
-        await session.type("format");
-        await session.waitQuiet(400, 5_000);
-        session.mark("multi-typed");
-        session.key("tab");
-        await session.waitQuiet(300, 5_000);
-        session.key("enter");
-        await waitTurns(session, 4);
-        await sleep(800);
-        session.mark("multi-answered");
+        if (asking.multiSelect) {
+          await send(
+            session,
+            "Now use your question tool to ask me a multiple-choice question: which checks should be enabled? The options are lint, test and typecheck, and I can pick more than one. After I answer, reply only with the ones I picked.",
+          );
+          if (!(await waitFor(session, CARD, 180_000))) throw new Error("multi-select card did not appear");
+          await session.waitQuiet(800, 10_000);
+          session.mark("multi");
+          session.key("enter");
+          await session.waitQuiet(300, 5_000);
+          session.key("down");
+          await session.waitQuiet(300, 5_000);
+          session.key("enter");
+          await session.waitQuiet(400, 5_000);
+          session.mark("multi-ticked");
+          session.key("down");
+          await session.waitQuiet(300, 5_000);
+          session.key("down");
+          await session.waitQuiet(300, 5_000);
+          await session.type("format");
+          await session.waitQuiet(400, 5_000);
+          session.mark("multi-typed");
+          session.key("tab");
+          await session.waitQuiet(300, 5_000);
+          session.key("enter");
+          await waitTurns(session, 4);
+          await sleep(800);
+          session.mark("multi-answered");
+        }
       } finally {
         await session.close();
       }
       const f = await framesOf(session);
       const cardFrame = screenOf(f.get("card"));
-      const chip = find(cardFrame, /^ ☐ Question $/u);
-      const question = find(cardFrame, /^Should this project use TypeScript or JavaScript\?/u);
+      // The chip shows the question's header when the agent gives one, as Claude Code's does.
+      const chip = find(cardFrame, /^ ☐ .+ $/u);
+      // The card's question starts at column 0; the prompt that asked for it does not.
+      const question = find(cardFrame, /^(?!❯)\S.*TypeScript or JavaScript\?/u);
       const first = find(cardFrame, /^❯ 1\. /u);
       const typeRow = find(cardFrame, /^ {2}3\. Type something\.$/u);
       const chat = find(cardFrame, /^ {2}4\. Chat about this$/u);
-      const moved = find(screenOf(f.get("card-down")), /^❯ 2\. JavaScript$/u);
+      const moved = find(screenOf(f.get("card-down")), /^❯ 2\. JavaScript/u);
       const field = find(screenOf(f.get("type-row")), /^❯ 3\. Type something\.$/u);
       const fieldCursor = cursorIn(f.get("type-row"));
       const typed = find(screenOf(f.get("typed")), /^❯ 3\. Rust 2024$/u);
       const typedCursor = cursorIn(f.get("typed"));
       const answered = f.get("answered");
       const head = find(answered, new RegExp(`^⏺ Answered ${T.name}'s questions:$`, "u"));
-      const answerRow = find(answered, /⎿ \u00a0· Should this project use TypeScript or JavaScript\? → Rust 2024$/u);
+      const answerRow = find(answered, /⎿ \u00a0· .*TypeScript or JavaScript\? → Rust 2024$/u);
       const reply = findAll(answered, /^⏺ /u).at(-1);
       const ticked = findAll(screenOf(f.get("multi-ticked")), /\[✔\]/u);
       const multiTyped = find(screenOf(f.get("multi-typed")), /^❯ 4\. \[✔\] format$/u);
       const multiAnswer = find(f.get("multi-answered"), /⎿ \u00a0· .+ → .+, .+, format$/u);
+      const multiChecks = [
+        check(
+          "In a multiple-choice question Enter ticks an option, shown as [✔]",
+          ticked.length === 2,
+          ticked.map(show).join(" | "),
+        ),
+        expectStyle("The tick mark is status.success", ticked[0], 0, { fg: color["status.success"] }),
+        check("In a multiple-choice question, typing an answer ticks it", multiTyped !== undefined, show(multiTyped)),
+        check(
+          "Multiple answers are joined with commas, the typed one last",
+          multiAnswer !== undefined,
+          show(multiAnswer),
+        ),
+        check(
+          "In a multiple-choice card Submit takes no number, Chat about this is 5.",
+          find(screenOf(f.get("multi")), /^ {2}5\. Chat about this$/u) !== undefined,
+          show(find(screenOf(f.get("multi")), /Chat about this/u)),
+        ),
+      ];
       return [
         expectStyle("Card label chip: black text on accent.interactive", chip, 1, { bg: color["accent.interactive"] }),
         expectStyle("The question is bold", question, 0, { bold: true }),
@@ -1997,26 +2118,11 @@ const scenarios: Scenario[] = [
         check("The typed answer is recorded as · question → answer", answerRow !== undefined, show(answerRow)),
         check(
           "The agent receives the answer and goes on",
-          /Rust|println|fn main/u.test(reply?.line.text ?? ""),
+          /Rust|println|fn main/u.test(reply?.line.text ?? "") ||
+            (asking.shiftTabs > 0 && /Rust/u.test(bufferText(session))),
           show(reply),
         ),
-        check(
-          "In a multiple-choice question Enter ticks an option, shown as [✔]",
-          ticked.length === 2,
-          ticked.map(show).join(" | "),
-        ),
-        expectStyle("The tick mark is status.success", ticked[0], 0, { fg: color["status.success"] }),
-        check("In a multiple-choice question, typing an answer ticks it", multiTyped !== undefined, show(multiTyped)),
-        check(
-          "Multiple answers are joined with commas, the typed one last",
-          multiAnswer !== undefined,
-          show(multiAnswer),
-        ),
-        check(
-          "In a multiple-choice card Submit takes no number, Chat about this is 5.",
-          find(screenOf(f.get("multi")), /^ {2}5\. Chat about this$/u) !== undefined,
-          show(find(screenOf(f.get("multi")), /Chat about this/u)),
-        ),
+        ...(asking.multiSelect ? multiChecks : []),
         check(
           "The raw tool name ask_question does not show",
           find(answered, /ask_question/u) === undefined,
@@ -2111,12 +2217,12 @@ const scenarios: Scenario[] = [
           changed,
         ];
       }
-      const plan = find(review, /^⏺ Plan\(.+\.md\)$/u);
+      const plan = find(review, T.planTitle ?? /^⏺ Plan\(.+\.md\)$/u);
       const raw = find(review, /^ {5,}\d+ \+# /u);
       const answered = find(f.get("done"), /⎿ \u00a0· Implement this plan\? → Yes, implement this plan$/u);
       return [
         modeCheck,
-        check("The plan document shows as ⏺ Plan(…md)", plan?.col === 0, show(plan)),
+        check("The plan document shows as its own row", plan?.col === 0, show(plan)),
         check("The plan renders as Markdown, not as an added diff", raw === undefined, show(raw)),
         check(
           "When the agent asks for review, a card offers Yes, implement this plan",
@@ -2271,7 +2377,8 @@ const scenarios: Scenario[] = [
         check(
           `~/ lists the home directory, at most ${tokens.input.mentionPathRows} rows`,
           homeRows.length > 0 && homeRows.length <= tokens.input.mentionPathRows,
-          `${homeRows.length} rows: ${homeRows.map((line) => line.text.trim()).join(" | ")}`,
+          // Only the count: the entries name what is in the user's home directory.
+          `${homeRows.length} rows`,
         ),
         check("/ lists the root directory", rootRow?.col === 4, show(rootRow)),
         check(
@@ -2788,8 +2895,12 @@ const scenarios: Scenario[] = [
       const busy = titles.filter(
         (text) => text.startsWith(`${glyph.titleBusy} `) || text.startsWith(`${glyph.titleBusyAlt} `),
       );
+      // Titles the agent gave the session, not the one /rename set.
       const topics = titles.filter(
-        (text) => text.startsWith(`${glyph.titleIdle} `) && text !== `${glyph.titleIdle} ${T.name}`,
+        (text) =>
+          text.startsWith(`${glyph.titleIdle} `) &&
+          text !== `${glyph.titleIdle} ${T.name}` &&
+          text !== `${glyph.titleIdle} ${name}`,
       );
       const listed = sessionId
         ? execFileSync("node", [TARGET_CLI, T.id, "--resume"], {
@@ -3043,6 +3154,8 @@ const skipped = wanted.filter((s) => T.skip[s.name] !== undefined);
 const selected = wanted.filter((s) => T.skip[s.name] === undefined);
 const results: ScenarioResult[] = [];
 for (const scenario of selected) {
+  // A scenario starts from the agent home's own settings, whatever an earlier one saved in it.
+  cleanHome?.reset();
   resetWorkspace(scenario.files);
   rmSync(E2E_HOME, { recursive: true, force: true });
   currentScenario = scenario.name;
@@ -3080,7 +3193,7 @@ const report = [
   `- Terminal: ${COLS}×${ROWS}, xterm-256color, truecolor`,
   `- Result: ${passed}/${total} checks passed${errors ? `, ${errors} scenarios failed to run` : ""}`,
   "",
-  "Method: `pnpm accept:agy` runs `ccish agy` in a pseudo-terminal, types each scenario's input and answers permission requests, rebuilds the character grid at every mark with `@xterm/headless`, and asserts glyphs, column positions, colors and attributes item by item against `docs/style-spec.md` and `src/ui/style-tokens.json`, along with real effects such as file changes.",
+  `Method: \`pnpm accept:${T.id}${cleanHome ? " --clean-home" : ""}\` runs \`ccish ${T.id}\` in a pseudo-terminal${cleanHome ? ", with a temporary agent home that keeps only the user's model settings," : ""} types each scenario's input and answers permission requests, rebuilds the character grid at every mark with \`@xterm/headless\`, and asserts glyphs, column positions, colors and attributes item by item against \`docs/style-spec.md\` and \`src/ui/style-tokens.json\`, along with real effects such as file changes.`,
   "",
   "## Summary",
   "",

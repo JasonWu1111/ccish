@@ -37,7 +37,7 @@ describe("formatProbe", () => {
     const text = formatProbe(
       plain,
       { profile: agy, status: "ready", path: "/opt/bin/agy", version: "1.5.18" },
-      { handshake: {}, capabilities, elapsedMs: 1234 },
+      { handshake: {}, capabilities, elapsedMs: 1234, protocol: "ACP v1" },
       "/tmp/agy.log",
     );
     expect(text.split("\n").slice(0, 2)).toEqual([

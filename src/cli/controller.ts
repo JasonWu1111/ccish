@@ -1,5 +1,6 @@
 import type { AgentEvent, ConfigValueNote, SessionSummary } from "../core/events.ts";
 import type { PromptInput } from "../core/prompt.ts";
+import type { Answer } from "../core/question.ts";
 import { formatShellRecord } from "../core/shell.ts";
 import { initialTranscript, reduce, type ToolItem, type Transcript } from "../core/transcript.ts";
 import { alignColumns } from "../ui/render.ts";
@@ -27,6 +28,8 @@ export interface ControlledSession {
   steer?(input: PromptInput): Promise<boolean>;
   cancel(): Promise<void>;
   respondPermission(requestId: string, optionId: string | undefined): void;
+  /** Answers questions the running turn waits on; without answers they are withdrawn. */
+  answerQuestions?(requestId: string, answers: readonly Answer[] | undefined): void;
   setMode(modeId: string): Promise<void>;
   setConfigOption(configId: string, value: string): Promise<void>;
   newSession(): Promise<void>;
@@ -279,6 +282,12 @@ export class SessionController {
   answerPermission(optionId: string | undefined): void {
     const permission = this.state.transcript.permission;
     if (permission) this.session?.respondPermission(permission.requestId, optionId);
+  }
+
+  /** Answers the questions the running turn waits on. */
+  answerQuestions(answers: readonly Answer[]): void {
+    const asking = this.state.transcript.asking;
+    if (asking) this.session?.answerQuestions?.(asking.requestId, answers);
   }
 
   async cycleMode(): Promise<void> {

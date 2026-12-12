@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import type { AgentEvent, ToolContent } from "../../core/events.ts";
+import type { AgentEvent, ToolContent } from "../core/events.ts";
 
 type Diff = Extract<ToolContent, { type: "diff" }>;
 

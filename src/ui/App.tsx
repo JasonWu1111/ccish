@@ -157,6 +157,8 @@ export interface AppServices {
 /** The question card, with the answers given so far. */
 interface QuestionCard extends QuestionCardState {
   toolId: string;
+  /** The running turn waits on these questions; the answers go back to it rather than as a message. */
+  requestId?: string;
   answers: Answer[];
   /** When the card appeared; keys typed just before it are not taken as a choice. */
   openedAt: number;
@@ -355,7 +357,7 @@ export function App({
   const [shellMode, setShellMode, shellModeRef] = useLatestState(false);
   /** Ctrl+X was pressed; a Ctrl+S right after sends the queued input now. */
   const [, setChordAt, chordRef] = useLatestState<number | undefined>(undefined);
-  /** The card for questions the agent asked at the end of its turn. */
+  /** The card for questions the agent asked at the end of its turn, or that its running turn waits on. */
   const [card, setCard, cardRef] = useLatestState<QuestionCard | undefined>(undefined);
   const dismissedQuestions = useRef(new Set<string>());
   /** Numbers pasted text and images alike; it keeps counting across messages. */
@@ -416,16 +418,24 @@ export function App({
     return () => clearTimeout(timer);
   }, [clearArmedAt, setClearArmedAt]);
 
-  // The agent's last turn ended on a question nobody has answered yet.
+  // The running turn waits on questions, or the agent's last turn ended on a question nobody has answered yet.
   const pendingQuestion = useMemo(() => {
+    const asking = transcript.asking;
+    if (asking) {
+      const tool = transcript.items.find((item) => item.kind === "tool" && item.id === asking.toolCallId);
+      const questions = tool?.kind === "tool" ? tool.summary?.questions : undefined;
+      return questions ? { id: asking.toolCallId, questions, requestId: asking.requestId } : undefined;
+    }
     if (transcript.turn.active) return undefined;
     for (let i = transcript.items.length - 1; i >= 0; i--) {
       const item = transcript.items[i];
       if (!item || item.kind === "user") return undefined;
-      if (item.kind === "tool" && item.summary?.questions) return { id: item.id, questions: item.summary.questions };
+      // Questions answered or withdrawn within their turn are settled.
+      if (item.kind === "tool" && item.summary?.questions && !item.summary.answers)
+        return { id: item.id, questions: item.summary.questions };
     }
     return undefined;
-  }, [transcript.items, transcript.turn.active]);
+  }, [transcript.items, transcript.turn.active, transcript.asking]);
 
   useEffect(() => {
     const open = cardRef.current;
@@ -437,6 +447,7 @@ export function App({
     const { questions } = pendingQuestion;
     setCard({
       toolId: pendingQuestion.id,
+      ...("requestId" in pendingQuestion ? { requestId: pendingQuestion.requestId } : {}),
       questions,
       index: 0,
       cursor: 0,
@@ -628,6 +639,12 @@ export function App({
     setCard(undefined);
   };
 
+  /** Puts the card away unanswered; questions the running turn waits on stop the turn, as Esc does. */
+  const dismissCard = (state: QuestionCard) => {
+    closeQuestions(state.toolId);
+    if (state.requestId) controller.cancel();
+  };
+
   /** Records the answer to the card's current question; after the last one the answers go to the agent. */
   const answerQuestion = (state: QuestionCard, answer: string) => {
     const question = state.questions[state.index];
@@ -639,7 +656,8 @@ export function App({
       return;
     }
     closeQuestions(state.toolId);
-    controller.submit(formatAnswers(answers));
+    if (state.requestId) controller.answerQuestions(answers);
+    else controller.submit(formatAnswers(answers));
   };
 
   const activateCardRow = (state: QuestionCard, rowIndex: number) => {
@@ -647,7 +665,7 @@ export function App({
     const row = question ? cardRows(question)[rowIndex] : undefined;
     if (!question || !row) return;
     if (row.kind === "chat") {
-      closeQuestions(state.toolId);
+      dismissCard(state);
       return;
     }
     if (row.kind === "type") {
@@ -1200,7 +1218,7 @@ export function App({
       services.onActivity?.();
       const now = latest();
       const open = cardRef.current;
-      if (open && !now.transcript.permission && !now.busy) {
+      if (open && !now.transcript.permission && (!now.busy || open.requestId)) {
         const question = open.questions[open.index];
         if (question && cardRows(question)[open.cursor]?.kind === "type")
           editCardAnswer(open, editField(open.typed?.[open.index] ?? EMPTY_EDITOR, raw, {}));
@@ -1228,7 +1246,7 @@ export function App({
     const now = latest();
     const permission = now.transcript.permission;
     const open = cardRef.current;
-    if (open && !permission && !now.busy) {
+    if (open && !permission && (!now.busy || open.requestId)) {
       const question = open.questions[open.index];
       const rows = question ? cardRows(question) : [];
       const move = (delta: number) =>
@@ -1236,7 +1254,7 @@ export function App({
       const settled = Date.now() - open.openedAt >= CARD_GRACE_MS;
       // The `Type something` row is a one-line field: what is typed there, digits included, is the answer.
       const typing = rows[open.cursor]?.kind === "type";
-      if (key.escape || (key.ctrl && input === "c")) closeQuestions(open.toolId);
+      if (key.escape || (key.ctrl && input === "c")) dismissCard(open);
       else if (!settled && (key.return || /^[1-9]$/u.test(input))) return;
       else if (key.upArrow) move(-1);
       else if (key.downArrow) move(1);
@@ -1577,7 +1595,8 @@ export function App({
       ),
       gap: true,
     });
-  } else if (transcript.turn.active && !permission) {
+  } else if (transcript.turn.active && !permission && !transcript.asking) {
+    // The turn waits for the user on a permission panel or a question card, as in Claude Code.
     const working = renderWorking(
       {
         seed: transcript.items.findLast((item) => item.kind === "user")?.id ?? "turn",
@@ -1661,7 +1680,7 @@ export function App({
       cursorCol = view.cursor.col;
     }
     sections.push({ text: view.text, gap: true });
-  } else if (card && !permission && !busy) {
+  } else if (card && !permission && (!busy || card.requestId)) {
     const view = questionCardView(card, width);
     if (view.cursor) {
       const before = stack(sections, width);

@@ -6,6 +6,16 @@ import { pick } from "../core/json.ts";
 import { initialTranscript, reduce, type Transcript } from "../core/transcript.ts";
 import { configOptions, permissionOptions, sessionModes } from "../drivers/acp/mapping.ts";
 import { createEventPipeline } from "../drivers/acp/pipeline.ts";
+import { answersOfResponse, CodexTranslator, optionOfResponse, type PendingRequest } from "../drivers/codex/events.ts";
+import {
+  type CodexModel,
+  parseModels,
+  readyEvents,
+  type ThreadState,
+  threadState,
+  turnEndEvent,
+} from "../drivers/codex/mapping.ts";
+import { placeEventDiffs } from "../drivers/diff-context.ts";
 
 /** Path the recorder substitutes for the capture workspace. */
 export const FIXTURE_CWD = "/workspace";
@@ -41,6 +51,12 @@ export function replay(
   name: string,
   fixtures: URL = FIXTURES,
 ): { events: AgentEvent[]; transcript: Transcript } {
+  const entries = readFixture(profile.id, name, fixtures);
+  const events = profile.protocol === "codex-app-server" ? replayCodex(entries) : replayAcp(profile, entries);
+  return { events, transcript: events.reduce(reduce, initialTranscript()) };
+}
+
+function replayAcp(profile: AgentProfile, entries: readonly Entry[]): AgentEvent[] {
   const events: AgentEvent[] = [];
   const pipeline = createEventPipeline(profile, FIXTURE_CWD, workspaceFile, (event) => events.push(event));
   const requests = new Map<unknown, string>();
@@ -48,7 +64,7 @@ export function replay(
   const permissionKinds = new Map<string, Map<string, PermissionOptionKind>>();
   const steer = profile.extensions?.steer;
 
-  for (const { t, dir, msg } of readFixture(profile.id, name, fixtures)) {
+  for (const { t, dir, msg } of entries) {
     if (dir === "note") continue;
     const method = typeof msg.method === "string" ? msg.method : undefined;
     if (dir === "out" && method && msg.id !== undefined) {
@@ -113,5 +129,137 @@ export function replay(
         events.push({ type: "prompt_steered", prompt: steered });
     }
   }
-  return { events, transcript: events.reduce(reduce, initialTranscript()) };
+  return events;
+}
+
+/** The text a recorded `turn/start` or `turn/steer` sent. */
+function inputText(params: unknown): string {
+  const input = pick(params, "input");
+  return Array.isArray(input) ? String(pick(input[0], "text") ?? "") : "";
+}
+
+/** Requests that start a turn, and the prompt each stands for. */
+const TURN_REQUESTS: Record<string, (params: unknown) => string> = {
+  "turn/start": inputText,
+  "thread/compact/start": () => "/compact",
+  "review/start": (params) => {
+    const instructions = pick(params, "target", "instructions");
+    return typeof instructions === "string" ? `/review ${instructions}` : "/review";
+  },
+};
+
+/** Feeds a recorded app-server session through the same mapping the Codex driver uses. */
+function replayCodex(entries: readonly Entry[]): AgentEvent[] {
+  const events: AgentEvent[] = [];
+  const emit = (event: AgentEvent) => events.push(placeEventDiffs(event, workspaceFile));
+  const translator = new CodexTranslator();
+  const requests = new Map<unknown, { method: string; params: unknown }>();
+  const pending = new Map<string, PendingRequest>();
+  let models: CodexModel[] = [];
+  let resumed: ThreadState | undefined;
+  let turns: unknown[] = [];
+  let tokens: number | undefined;
+  let tokensBefore: number | undefined;
+
+  const ready = (state: ThreadState) => {
+    translator.reset(state.threadId);
+    tokens = undefined;
+    for (const event of readyEvents(state, models)) emit(event);
+  };
+
+  for (const { t, dir, msg } of entries) {
+    if (dir === "note") continue;
+    const method = typeof msg.method === "string" ? msg.method : undefined;
+    const id = msg.id;
+    if (dir === "out" && method) {
+      if (id !== undefined) requests.set(id, { method, params: msg.params });
+      const prompt = TURN_REQUESTS[method]?.(msg.params);
+      if (prompt !== undefined) {
+        tokensBefore = tokens;
+        emit({ type: "turn_started", prompt, at: t });
+      }
+      if (method === "turn/interrupt") emit({ type: "cancel_requested" });
+      if (method === "thread/resume") emit({ type: "history_started" });
+      continue;
+    }
+    if (dir === "out" && id !== undefined) {
+      // The answer to a request from the app-server.
+      const requestId = String(id);
+      const request = pending.get(requestId);
+      if (!request) continue;
+      pending.delete(requestId);
+      if (request.questionsResponse) {
+        for (const event of translator.questionsClosed(requestId, request, answersOfResponse(request, msg.result)))
+          emit(event);
+      } else {
+        const option = optionOfResponse(msg.result);
+        const kind = option === undefined ? undefined : request.kinds.get(option);
+        emit({ type: "permission_resolved", requestId, kind: kind ?? "cancelled" });
+      }
+      continue;
+    }
+    if (dir !== "in") continue;
+    if (method && id !== undefined) {
+      const outcome = translator.serverRequest(String(id), method, msg.params);
+      if (outcome.pending) pending.set(String(id), outcome.pending);
+      for (const event of outcome.events) emit(event);
+      continue;
+    }
+    if (method) {
+      const params = msg.params;
+      const ours = pick(params, "threadId") === undefined || pick(params, "threadId") === translator.threadId;
+      if (ours && method === "turn/completed") {
+        const usage = tokens !== undefined ? { total: tokens - (tokensBefore ?? 0) } : undefined;
+        emit(turnEndEvent(pick(params, "turn"), t, usage));
+        continue;
+      }
+      if (ours && method === "thread/tokenUsage/updated") {
+        const total = pick(params, "tokenUsage", "total", "totalTokens");
+        if (typeof total === "number") tokens = total;
+      }
+      if (ours && method === "serverRequest/resolved") {
+        const requestId = String(pick(params, "requestId"));
+        const request = pending.get(requestId);
+        if (request) {
+          pending.delete(requestId);
+          if (request.questionsResponse)
+            for (const event of translator.questionsClosed(requestId, request, undefined)) emit(event);
+          else emit({ type: "permission_resolved", requestId, kind: "cancelled" });
+        }
+        continue;
+      }
+      for (const event of translator.notification(method, params)) emit(event);
+      continue;
+    }
+    // A response to one of ccish's requests.
+    const request = requests.get(id);
+    if (!request) continue;
+    const result = msg.result;
+    if (request.method === "model/list") models = [...models, ...parseModels(pick(result, "data"))];
+    if (request.method === "thread/start") {
+      const state = threadState(result);
+      if (state) ready(state);
+    }
+    if (request.method === "thread/resume") {
+      resumed = threadState(result);
+      turns = [];
+    }
+    if (request.method === "thread/turns/list") {
+      const data = pick(result, "data");
+      if (Array.isArray(data)) turns.push(...data);
+      if (typeof pick(result, "nextCursor") !== "string" && resumed) {
+        ready(resumed);
+        for (const event of translator.history(turns)) emit(event);
+        emit({ type: "history_ended" });
+        resumed = undefined;
+      }
+    }
+    if (request.method === "turn/steer" && msg.error === undefined) {
+      emit({ type: "prompt_steered", prompt: inputText(request.params) });
+    }
+    if (request.method in TURN_REQUESTS && msg.error !== undefined) {
+      emit({ type: "turn_failed", message: String(pick(msg.error, "message") ?? "request failed"), at: t });
+    }
+  }
+  return events;
 }

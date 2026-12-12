@@ -1,45 +1,11 @@
 import { client, methods } from "@agentclientprotocol/sdk";
 import type { AgentProfile } from "../../agents/types.ts";
-import type { Capabilities } from "../../core/capabilities.ts";
-import type { JsonRecord } from "../../core/json.ts";
+import { describeExit, startAgentProcess } from "../process.ts";
+import { createRecorder, tapStream } from "../recording.ts";
+import { ProbeError, type ProbeOptions, type ProbeResult } from "../types.ts";
 import { asRecord, capabilitiesFromInitialize } from "./capabilities.ts";
-import { type ProcessExit, startAgentProcess } from "./process.ts";
-import { createRecorder, tapStream } from "./recording.ts";
 
 export const ACP_PROTOCOL_VERSION = 1;
-
-export interface ProbeOptions {
-  executable: string;
-  cwd: string;
-  env: NodeJS.ProcessEnv;
-  logFile: string;
-  timeoutMs: number;
-  clientVersion: string;
-  /** Writes the exchanged JSON-RPC messages here as NDJSON. */
-  recordFile?: string;
-}
-
-export interface ProbeResult {
-  handshake: JsonRecord;
-  capabilities: Capabilities;
-  elapsedMs: number;
-}
-
-export class ProbeError extends Error {
-  constructor(
-    message: string,
-    readonly stderrTail: string,
-  ) {
-    super(message);
-    this.name = "ProbeError";
-  }
-}
-
-function describeExit(exit: ProcessExit): string {
-  if (exit.error) return exit.error.message;
-  if (exit.signal) return `signal ${exit.signal}`;
-  return `exit code ${exit.code}`;
-}
 
 /** Starts the agent, completes the ACP handshake, and stops the agent again. */
 export async function probe(profile: AgentProfile, options: ProbeOptions): Promise<ProbeResult> {
@@ -77,7 +43,12 @@ export async function probe(profile: AgentProfile, options: ProbeOptions): Promi
     const handshake = asRecord(response);
     const generic = capabilitiesFromInitialize(handshake);
     const capabilities = profile.adjustCapabilities?.(generic, handshake) ?? generic;
-    return { handshake, capabilities, elapsedMs: Math.round(performance.now() - started) };
+    return {
+      handshake,
+      capabilities,
+      elapsedMs: Math.round(performance.now() - started),
+      protocol: `ACP v${capabilities.protocolVersion}`,
+    };
   } catch (error) {
     if (error instanceof ProbeError) throw error;
     throw new ProbeError(error instanceof Error ? error.message : String(error), agent.stderrTail());

@@ -30,8 +30,8 @@ export type EventNormalizer = (event: AgentEvent) => AgentEvent[];
 export interface AgentProfile {
   id: string;
   displayName: string;
-  /** Which driver talks to the agent. */
-  protocol: "acp";
+  /** Which driver talks to the agent: ACP, or the app-server protocol of the Codex CLI. */
+  protocol: "acp" | "codex-app-server";
   /** Executable names searched on PATH, in order. */
   executables: readonly string[];
   versionArgs: readonly string[];

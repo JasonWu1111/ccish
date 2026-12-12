@@ -3,7 +3,7 @@ import pkg from "../../package.json" with { type: "json" };
 import { detect } from "../agents/detect.ts";
 import { BUILTIN_AGENTS } from "../agents/index.ts";
 import type { AgentProfile } from "../agents/types.ts";
-import { ProbeError, probe } from "../drivers/acp/probe.ts";
+import { ProbeError, probeAgent } from "../drivers/index.ts";
 import { colorEnabled, createPainter } from "../ui/theme.ts";
 import { ArgumentError, parseSessionArgs } from "./args.ts";
 import { formatAgents, formatMissing, formatProbe, formatProbeFailure } from "./format.ts";
@@ -91,7 +91,7 @@ async function probeCommand(
   const timeoutMs = Number(values.timeout ?? 20_000);
   const logFile = logFileFor(profile.id);
   try {
-    const result = await probe(profile, {
+    const result = await probeAgent(profile, {
       executable: detection.path,
       cwd: process.cwd(),
       env: process.env,

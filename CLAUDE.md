@@ -1,12 +1,12 @@
 # ccish
 
-A terminal CLI that starts another agent CLI's structured interface and renders the session in Claude Code's terminal style, keeping a command-line workflow. The first supported agent is agy (Google Antigravity CLI); the architecture targets any agent CLI.
+A terminal CLI that starts another agent CLI's structured interface and renders the session in Claude Code's terminal style, keeping a command-line workflow. The supported agents are agy (Google Antigravity CLI, over ACP) and codex (OpenAI Codex CLI, over its app-server protocol); the architecture targets any agent CLI.
 
 ## Scope
 
 Does:
 
-- Start an agent's structured interface (ACP and the like), receive session events, and render them as a Claude Code style terminal UI.
+- Start an agent's structured interface (ACP, Codex's app-server and the like), receive session events, and render them as a Claude Code style terminal UI.
 - Handle input, permission requests, interrupts, mode and model switching, and listing and resuming sessions.
 
 Does not:
@@ -32,13 +32,13 @@ Generic options: `--resume [sessionId]` (without an id, opens the session list i
 - Arguments after `--` are appended to the agent's launch command unchanged.
 - A generic option the current agent does not support: exit and say why; never ignore it silently.
 - Input starting with `/` in a session is resolved in this order, earlier first:
-  1. Built-in commands handled by ccish: `/model`, `/effort` (offered when the agent exposes the ACP config categories `model`, `thought_level`; the picker shows each value's description and note, and opens at once with the notes it has while the profile's `configNotes` refreshes them), `/clear` (`session/new`; earlier messages stay on screen), `/resume` (offered when the agent can list and load sessions: the session list, or load by id; the screen switches to that session), `/add-dir` (offered when the agent supports additional directories and `session/resume`: resume the current session with the new directory list), `/rename` (offered when the profile provides `native.rename` and the agent can list sessions: rename in the agent's own interface, opened out of sight, then check the session list; the name shows on the input box's top rule and in the terminal title, is remembered by session id and restored when that session loads; without a name, the agent's session title is used), `/copy` (copy the last reply to the clipboard), `/diff` (a `git diff HEAD` panel), `/tasks` (background commands and subagents panel), `/context` (context usage the agent reports), `/help`, `/exit`, `/quit`.
-  2. Commands the agent declares through `available_commands_update`, sent to the agent unchanged.
+  1. Built-in commands handled by ccish: `/model`, `/effort` (offered when the agent exposes the ACP config categories `model`, `thought_level`; the picker shows each value's description and note, and opens at once with the notes it has while the profile's `configNotes` refreshes them), `/clear` (`session/new`; earlier messages stay on screen), `/resume` (offered when the agent can list and load sessions: the session list, or load by id; the screen switches to that session), `/add-dir` (offered when the agent supports additional directories and `session/resume`: resume the current session with the new directory list), `/rename` (offered when the driver can rename sessions through the protocol, or when the profile provides `native.rename` and the agent can list sessions: rename with the protocol's request, or in the agent's own interface opened out of sight, then check the session list; the name shows on the input box's top rule and in the terminal title, is remembered by session id and restored when that session loads; without a name, the agent's session title is used), `/copy` (copy the last reply to the clipboard), `/diff` (a `git diff HEAD` panel), `/tasks` (background commands and subagents panel), `/context` (context usage the agent reports), `/help`, `/exit`, `/quit`.
+  2. Commands the agent declares through `available_commands_update`, sent to the agent unchanged; and commands a driver declares for requests of its protocol (such as Codex's `/compact` and `/review`), which the driver carries out when the message is sent.
   3. Native-interface commands in the profile's `native.commands`: ask with a confirmation dialog first; once confirmed, close the ACP process and run the agent's own interface through a pseudo-terminal on the terminal's alternate screen (`native.resumeArgs` opens the current session), typing the command once the interface is idle (not when `native.typeCommand` is false: the confirmation then asks the user to enter it, since the agent's interface may open on dialogs of its own that a typed Enter would answer); when the agent's interface exits, reload the session and return to ccish. Not run during a turn or while a permission request is unanswered. Commands marked `print` only print a result: they run in the agent's non-interactive mode (`options.print`) in the background, with an in-progress status line and Esc to cancel, and the output shows as a local command result (tab-separated columns aligned); when the output says the command needs the interface (`native.printUnavailable`), the interface opens instead. While the interface runs, the terminal's output processing is off (`stty -opost`) and restored on return: the agent's interface draws with line feeds that do not return to the first column, and would land in the wrong columns otherwise.
   4. Anything else is reported locally as an unknown command and never sent to the agent.
 - Typing `!` in an empty input enters shell mode: ccish runs the command in the user's shell (the working directory carries over between commands), shows the result, and sends it to the agent as a message. This is a command the user runs; it goes through no permission request and is not an agent capability.
-- Attachments: files and directories referenced with `@path` and pasted images go with the message as ACP content blocks. When the agent declares `embeddedContext`, files are embedded as `resource` (a directory as its file list; files over 256 KB or binary ones as `resource_link`); otherwise they go as `resource_link`. Images are sent only when the agent declares `image`; otherwise Ctrl+V pastes text only.
-- Input sent during a turn is queued. When the agent has an extension for adding messages to a running turn (the profile's `extensions.steer`), the first queued message joins the current turn when a running tool call finishes; if the agent declines, it stays queued and is sent after the turn as usual. Commands and shell commands always wait for the turn to end.
+- Attachments: files and directories referenced with `@path` and pasted images go with the message as ACP content blocks (the Codex driver sends images as `image` inputs with data URLs and leaves `@path` in the text for Codex to read). When the agent declares `embeddedContext`, files are embedded as `resource` (a directory as its file list; files over 256 KB or binary ones as `resource_link`); otherwise they go as `resource_link`. Images are sent only when the agent declares `image`; otherwise Ctrl+V pastes text only.
+- Input sent during a turn is queued. When the session can add messages to a running turn (the profile's `extensions.steer` over ACP, or a request of the protocol, such as Codex's `turn/steer`), the first queued message joins the current turn when a running tool call finishes; if the agent declines, it stays queued and is sent after the turn as usual. Commands and shell commands always wait for the turn to end.
 
 ## Architecture
 
@@ -52,7 +52,7 @@ UI actions (send / interrupt / approve / switch mode …) → session controller
 | Directory | Responsibility | Constraints |
 |---|---|---|
 | `src/core/` | Normalized events `AgentEvent`, session state `Transcript`, capability model `Capabilities`, pure reducers | No I/O, no React, never names an agent |
-| `src/drivers/<protocol>/` | One driver per protocol: protocol messages → `AgentEvent`, UI actions → protocol requests. The first is `acp/` | Follows the protocol specification strictly; no per-agent branches |
+| `src/drivers/<protocol>/` | One driver per protocol: protocol messages → `AgentEvent`, UI actions → protocol requests: `acp/` (ACP) and `codex/` (the Codex app-server protocol). `src/drivers/` itself holds the session interface (`types.ts`), the choice of driver by the profile's `protocol` (`index.ts`), and what drivers share: the agent process, recording, diff placement | Follows the protocol specification strictly; no per-agent branches |
 | `src/agents/<id>/` | One profile per agent; the only place for agent-specific knowledge | Talks to other layers only through the profile interface |
 | `src/ui/` | Ink components and theme | Reads only `Transcript` and `Capabilities` |
 | `src/cli/` | Argument parsing, command routing, session controller, process lifecycle | |
@@ -60,7 +60,7 @@ UI actions (send / interrupt / approve / switch mode …) → session controller
 | `src/integrations/terminal/` | Terminal title (OSC 0); desktop notifications (a permission request waiting, no input after a turn) | The title is written in every terminal; notifications only in iTerm2 (OSC 9) and Ghostty (OSC 777) |
 | `src/index.ts`, `src/testing/index.ts`, `src/cli/launch.ts` | The library entries `ccish`, `ccish/testing` and `ccish/launch`: `run(argv, { agents })` and the profile types; replaying recorded sessions in a profile's tests; starting a command with a new enough Node.js | Public API: breaking changes need a new major version (minor while 0.x) |
 | `src/testing/` | Tools for replaying fixtures in tests | Used only by tests |
-| `scripts/` | `record-acp.ts` (record protocol sessions), `fixture-sanitize.ts` (scrub recordings), `capture-claude/` (measure Claude Code's interface), `e2e/` (end-to-end acceptance), `demo/` (record the README demos: `npx tsx scripts/demo/record.ts [scenario ...]`, rendered with agg; agy and ccish run behind `masked.mjs`, which hides email addresses, the home directory and the user name) | Demos use agent quota; re-record them when the interface they show changes |
+| `scripts/` | `record-acp.ts` and `record-codex.ts` (record protocol sessions), `codex-home.ts` (a temporary Codex home without the user's hooks, MCP servers and instructions, for recordings and acceptance), `fixture-sanitize.ts` (scrub recordings), `capture-claude/` (measure Claude Code's interface), `e2e/` (end-to-end acceptance), `demo/` (record the README demos: `npx tsx scripts/demo/record.ts [scenario ...]`, rendered with agg; agy and ccish run behind `masked.mjs`, which hides email addresses, the home directory and the user name) | Demos use agent quota; re-record them when the interface they show changes |
 | `fixtures/<agent>/` | Recorded protocol sessions for replay tests | See "Testing" |
 | `docs/` | The interface style specification; acceptance reports under `acceptance/`; the README's demo GIFs under `assets/` | |
 | `captures/` | Recordings and frame files from interface measurements | Not committed |
@@ -74,7 +74,7 @@ UI actions (send / interrupt / approve / switch mode …) → session controller
 Every driver implements the same interface, with these semantics (the code has the exact names):
 
 - `start(profile, options)`: start the agent process, complete the handshake and the sign-in check, and return a session.
-- The session provides `events` (an async stream of `AgentEvent`), `prompt(content)`, `cancel()`, `respondPermission(requestId, optionId)`, and, per capability, `setMode`, `setModel`, `listSessions`, `loadSession`, `forkSession`, `close`.
+- The session provides `events` (an async stream of `AgentEvent`), `prompt(content)`, `cancel()`, `respondPermission(requestId, optionId)`, and, per capability, `setMode`, `setModel`, `listSessions`, `loadSession`, `forkSession`, `close`, `steer` (a message joins the running turn), `answerQuestions` (answers to questions the running turn waits on), `renameSession` (a protocol request that names the session).
 - Methods for unsupported capabilities are not implemented; callers check `Capabilities` first.
 
 ### Profile interface
@@ -83,7 +83,7 @@ Fill in what a new agent needs:
 
 - `id`, `displayName`
 - Detection: executable candidates, how to read the version, minimum version
-- Launch: the driver (`protocol`), launch arguments (such as `["acp"]`), environment variables
+- Launch: the driver (`protocol`: `acp` or `codex-app-server`), launch arguments (such as `["acp"]`), environment variables
 - Option mapping: generic options → agent launch arguments or protocol fields; options that are not supported, for the error message
 - Capability overrides on top of what the handshake declares. Only switch off capabilities that do not actually work, or add capabilities verified by replay tests
 - Normalization hook: after the driver produces events and before the reducer, fixes the agent's protocol deviations (inconsistent field names, missing tool kinds, diffs to rebuild…); an event's `meta` carries the `_meta` of the notification and update, for the hook only
@@ -106,6 +106,7 @@ Fill in what a new agent needs:
   - Content types: content, diff, terminal
 - Plans: `plan`, entry status pending, in_progress, completed
 - Permission requests: option `kind` allow_once, allow_always, reject_once, reject_always
+- Questions the running turn waits on: `question_request` points at a tool call whose `summary.questions` the question card shows; the answers go back through the session (`answerQuestions`) and are kept in `summary.answers`, shown as the answer record. Questions asked at the end of a turn (no `question_request`) are answered with the next message
 - Session: available commands, current mode, config options, session info, usage, subagents
 - Turn end: `stopReason` end_turn, max_tokens, max_turn_requests, refusal, cancelled; plus two abnormal ends, an agent error and the process exiting
 
@@ -155,7 +156,7 @@ Recording runs `claude` in `~/.ccish/capture-workspace` and uses a little quota.
 1. Find the agent's structured interface: check `<cli> --help` for an ACP subcommand or flag. Without ACP, check for another structured protocol and add a driver if needed.
 2. Create `src/agents/<id>/profile.ts` with detection, launch, option mapping and the login hint, and register it in `src/agents/index.ts`.
 3. Run `ccish probe <id> --record fixtures/<id>/handshake.ndjson` to confirm the handshake works, check the declared capabilities and sign-in methods, and keep the handshake fixture.
-4. Record these scenarios into `fixtures/<id>/` with `npx tsx scripts/record-acp.ts <id> [scenario ...]` (recordings are scrubbed automatically; the scenarios are defined in that script): plain question and answer, reading a file, editing a file, running a command, permission requests (approved once and declined once), an interrupt mid-turn, an agent error, plan updates; when the agent supports them, resuming a session and subagents.
+4. Record these scenarios into `fixtures/<id>/` with `npx tsx scripts/record-acp.ts <id> [scenario ...]`, or for a driver of its own a recording script that drives that driver, as `scripts/record-codex.ts` does (recordings are scrubbed automatically; the scenarios are defined in the script): plain question and answer, reading a file, editing a file, running a command, permission requests (approved once and declined once), an interrupt mid-turn, an agent error, plan updates; when the agent supports them, resuming a session and subagents.
 5. Run the replay tests and interface snapshots. Where normalization is wrong, fix it in the agent's profile hooks, never in `core/`, `ui/` or the generic driver.
 6. Walk through the whole flow by hand in Warp and in macOS Terminal.
 7. Update the support matrix in the README: agent, minimum version, supported generic options, known limitations.
@@ -195,6 +196,21 @@ For an ACP agent that follows the specification, step 2 is declarative configura
   - `AntigravityTurnOutcome.ts`: deciding how a turn ended
   - `AntigravityAcpSupport.ts`: permission modes, model selection, prompt assembly
 
+### codex (OpenAI Codex CLI)
+
+- Structured interface: `codex app-server` (stdio, newline-delimited JSON-RPC whose messages leave out the `jsonrpc` field; `codex app-server generate-ts --experimental --out <dir>` writes the schema of the installed version). ccish speaks its v2 thread API through `src/drivers/codex/` and opts into `experimentalApi`, which plan mode (`collaborationMode`) needs. The protocol is Codex's own, so the driver holds what ACP leaves to profiles; the profile (`src/agents/codex/profile.ts`) holds detection, launch, options, native commands and mode styles.
+- Handshake (measured on 0.169.0): `initialize` returns only the user agent (with the version) and `codexHome`; the driver declares sessions (load, list, resume, fork), added directories, images and steering itself. Then `account/read`: `requiresOpenaiAuth` with no account means not signed in (hint: `codex login`); a provider of the user's own needs no account. `model/list` gives the models, their reasoning efforts and whether they take images. Notifications ccish has no use for, some of which name the machine, MCP servers and hooks, are opted out of in `initialize` (`optOutNotificationMethods`).
+- Sessions are threads: `thread/start` (cwd), `thread/list` (by cwd, newest updated first; a session's title is its name, or else its first message), `thread/resume` with `excludeTurns`, then `thread/turns/list` (ascending, full items) for the history; the thread left is unsubscribed. `/rename` uses `thread/name/set`; Codex names no thread by itself.
+- Turns: `turn/start` answers at once with the turn's id, but the turn runs only from `turn/started`, and an interrupt sent before it is refused ("no active turn"): the driver holds `turn/interrupt` until `turn/started`. A turn ends with `turn/completed` (`completed`, `interrupted` → cancelled, `failed` → the turn's error). `turn/steer` (with `expectedTurnId`) adds a message to the running turn. Settings the user changes (mode, model, effort, added directories) go with every later `turn/start`, as overrides Codex keeps for the thread.
+- Modes: Codex's permission presets, `read-only` (Read Only: `on-request`, read-only sandbox; manual style), `auto` (Default: `on-request`, workspace-write sandbox; accept-edits style), `full-access` (Full Access: `never`, no sandbox; bypass style, offered only when the thread already runs with it), and `plan` (the `plan` collaboration mode on top of the preset). The current mode comes from the thread's sandbox. `--dangerously-skip-permissions` passes `-c approval_policy="never" -c sandbox_mode="danger-full-access"`; `--add-dir` adds the directory to the workspace-write sandbox's `writableRoots`.
+- Items map to tool calls: `commandExecution` (the command without its `/bin/zsh -lc '…'` wrapper; commands whose parsed actions only read or search show as reads or searches; output streams in `outputDelta`), `fileChange` (each change's unified diff split into hunks placed at their line), `mcpToolCall` (`server - tool (MCP)`), `webSearch`, `imageView`, `collabAgentToolCall` (`spawnAgent` is a background agent named by its nickname or the start of its task), `subAgentActivity` (multi-agent v2: `started` is a background agent named by the last part of its path, `interacted` gives it more work, `completed` ends it); Codex reports a subagent's end twice, as an activity or collaboration state and as the subagent's own thread completing its turn, and only the first counts until it is given more work; `plan` (the proposed plan of plan mode, a document with the question whether to implement it; answering yes leaves plan mode, as Codex's own interface does), `contextCompaction` and review items. Reasoning arrives as summary or raw text deltas; both are thoughts. `turn/plan/updated` is the task list.
+- Input: images go as `image` inputs with data URLs; files and directories mentioned with `@` as text inputs of their own (`<file path="…">…</file>`, a directory as its listing; large or binary files stay as the `@path` for Codex to read), which loaded history shows as attachments again. A turn interrupted before any output shows as Interrupted in loaded history, keeping its prompt apart from the next one.
+- Requests to the user: command and file-change approvals (accept, accept for the session or with Codex's proposed command prefix, decline; Esc answers `cancel`, which also stops the turn), extra permissions (for the turn or the session), MCP elicitations (a confirmation without fields becomes a permission request; forms with fields, links and verifications are declined with a notice), and `item/tool/requestUserInput`, which the turn waits on: its questions show on the question card, single choice with a typed answer; Esc stops the turn. MCP tool approvals of Codex's own apps also arrive as `requestUserInput`. Codex asks questions only in plan mode.
+- `/compact` (`thread/compact/start`) and `/review` (`review/start`: the uncommitted changes, or the instructions typed after it) are driver commands; other commands of Codex's own interface open `codex resume <id> --no-daemon`, without typing the command, since Codex can open on dialogs of its own (such as trusting the folder). Without `--no-daemon`, Codex's interface runs on a shared background app-server (which it may download and start), and that server keeps the thread open after the interface exits, so ccish could not load the session again ("already has an active writer"). `--print` runs `codex exec <prompt>`.
+- A model of a provider in the user's config may be missing from `model/list`: it stays the current model, first in the picker, with no effort option, and images are left to Codex and the provider.
+- Recording: `npx tsx scripts/record-codex.ts [scenario ...] --clean-home` drives the real driver against a temporary Codex home made by `scripts/codex-home.ts` (only the model settings and providers of the user's config), so hooks, MCP servers, plugins and personal instructions stay out of fixtures; `--disable hooks` does not stop configured hooks. `pnpm accept:codex --clean-home` runs acceptance the same way, putting the home's `config.toml` back before each scenario (Codex saves a folder trusted in its own interface there, which would change the default mode of later scenarios); `CCISH_CODEX_MODEL=<id>=<name>` names the model the acceptance picks, for a provider with models of its own.
+- References: [t3code](https://github.com/pingdotgg/t3code) `apps/server/src/orchestration-v2/Adapters/CodexAdapterV2.ts` (permission presets and turn settings) and `packages/effect-codex-app-server`; orca `src/main/codex/app-server/`.
+
 ## Tech stack and commands
 
 - TypeScript (strict), ESM, Node ≥ 22, pnpm.
@@ -212,6 +228,7 @@ pnpm typecheck
 pnpm lint
 pnpm build
 pnpm accept:agy [scenario ...]      build, then drive ccish agy in a pseudo-terminal for end-to-end acceptance; report in docs/acceptance/agy.md
+pnpm accept:codex [scenario ...] [--clean-home]   the same for ccish codex; report in docs/acceptance/codex.md
 pnpm monkey [--seeds 1-8 --steps 150 --agent fake|real]   random simulation: random input drives ccish agy, checking the screen at every step
 ```
 
@@ -221,7 +238,7 @@ Before committing, run `pnpm typecheck && pnpm lint && pnpm test`. A pull reques
 
 ## Testing
 
-- Protocol and normalization: replay `fixtures/<agent>/*.ndjson` and assert the resulting `AgentEvent` sequence and `Transcript` state. Each line is one record `{"t": milliseconds, "dir": "out" | "in", "msg": <JSON-RPC message>}`; `out` goes from client to agent, `in` from agent to client; the format is defined in `src/drivers/acp/recording.ts`.
+- Protocol and normalization: replay `fixtures/<agent>/*.ndjson` and assert the resulting `AgentEvent` sequence and `Transcript` state. Each line is one record `{"t": milliseconds, "dir": "out" | "in", "msg": <JSON-RPC message>}`; `out` goes from client to agent, `in` from agent to client; the format is defined in `src/drivers/recording.ts`. `src/testing/replay.ts` replays a recording through the mapping of the driver the profile's `protocol` names.
 - Records with `dir` `note` are annotations by the recording script (steps, stop reasons, errors) and are skipped on replay.
 - Interface: rendering functions are asserted as plain-text structure and style codes; `src/testing/replay.ts` sends replays through the same event pipeline as live sessions (`src/drivers/acp/pipeline.ts`).
 - End to end: `scripts/e2e/acceptance.ts` checks glyphs, column positions, colors and attributes item by item against `docs/style-spec.md` and `src/ui/style-tokens.json`, and checks real effects such as file changes; it uses agent quota.

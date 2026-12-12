@@ -30,7 +30,7 @@ export interface ToolLocation {
 /** Display-ready description of what a tool call does, filled by the driver and agent profile. */
 export type { Question } from "./question.ts";
 
-import type { Question } from "./question.ts";
+import type { Answer, Question } from "./question.ts";
 
 export interface ToolSummary {
   /** Short tool label in the Claude Code style, such as `Update`, `Bash`, `Read`. */
@@ -42,8 +42,13 @@ export interface ToolSummary {
   exitCode?: number;
   /** The call starts another agent (a subagent); `name` is the role it was given. */
   agent?: { name: string; type?: string };
-  /** The call asks the user to choose; the answer goes back as the next message. */
+  /**
+   * The call asks the user to choose; the answer goes back as the next message, or to the running
+   * turn when a `question_request` waits on it.
+   */
   questions?: Question[];
+  /** The answers given to `questions` within the turn; empty when they were withdrawn unanswered. */
+  answers?: Answer[];
   /** The call writes a document meant for the user to read, such as a plan; shown as Markdown. */
   document?: { markdown: string };
 }
@@ -160,6 +165,13 @@ export type AgentEvent =
       options: PermissionOption[];
     }
   | { type: "permission_resolved"; requestId: string; kind: PermissionOptionKind | "cancelled" }
+  /**
+   * The running turn waits for answers to the questions of a tool call (its `summary.questions`);
+   * they go back through the session rather than as the next message.
+   */
+  | { type: "question_request"; requestId: string; toolCallId: string }
+  /** The questions were answered or withdrawn. */
+  | { type: "question_resolved"; requestId: string }
   /** Another session takes over the screen: the transcript starts over. */
   | { type: "session_switched" }
   /** The user named the session; the name stays through a new session started in its place. */

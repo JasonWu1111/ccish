@@ -1,96 +1,27 @@
-import { closeSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, statSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, isAbsolute, relative, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { type ClientConnection, client, methods } from "@agentclientprotocol/sdk";
-import type { AgentProfile } from "../../agents/types.ts";
 import type { Capabilities } from "../../core/capabilities.ts";
 import type { AgentEvent, PermissionOptionKind, SessionSummary, StopReason, TokenUsage } from "../../core/events.ts";
 import { type JsonRecord, pick } from "../../core/json.ts";
 import { attachmentsOf, type PromptInput } from "../../core/prompt.ts";
+import { readFileOrUndefined } from "../diff-context.ts";
+import { directoryListing, embeddableText } from "../mentions.ts";
+import { type AgentProcess, describeExit, type ProcessExit, startAgentProcess } from "../process.ts";
+import { createRecorder, tapStream } from "../recording.ts";
+import { type DriverSession, SessionError, type SessionStartOptions } from "../types.ts";
 import { asRecord, capabilitiesFromInitialize } from "./capabilities.ts";
-import { readFileOrUndefined } from "./diff-context.ts";
 import { configOptions, permissionOptions, sessionModes } from "./mapping.ts";
 import { createEventPipeline, type EventPipeline } from "./pipeline.ts";
-import { type AgentProcess, type ProcessExit, startAgentProcess } from "./process.ts";
-import { createRecorder, tapStream } from "./recording.ts";
 
 export const ACP_PROTOCOL_VERSION = 1;
 
-export interface SessionStartOptions {
-  profile: AgentProfile;
-  executable: string;
-  cwd: string;
-  env: NodeJS.ProcessEnv;
-  logFile: string;
-  clientVersion: string;
-  /** Appended to the profile's launch arguments. */
-  extraArgs?: readonly string[];
-  /** Directories besides `cwd` the agent may read and write through the client. */
-  additionalDirectories?: readonly string[];
-  recordFile?: string;
-  handshakeTimeoutMs?: number;
-}
-
 export type { SessionSummary } from "../../core/events.ts";
-
-export class SessionError extends Error {
-  constructor(
-    message: string,
-    readonly stderrTail: string,
-  ) {
-    super(message);
-    this.name = "SessionError";
-  }
-}
 
 type PermissionOutcome = { outcome: "cancelled" } | { outcome: "selected"; optionId: string };
 
 const STOP_REASONS = new Set<StopReason>(["end_turn", "max_tokens", "max_turn_requests", "refusal", "cancelled"]);
-
-/** Mentioned files up to this size go inside the prompt; larger ones are sent as links. */
-const EMBED_LIMIT_BYTES = 256 * 1024;
-
-/** A mentioned file's text when it is small and not binary. */
-function embeddableText(path: string): string | undefined {
-  try {
-    const size = statSync(path).size;
-    if (size > EMBED_LIMIT_BYTES) return undefined;
-    const head = Buffer.alloc(Math.min(size, 8192));
-    const fd = openSync(path, "r");
-    try {
-      readSync(fd, head, 0, head.length, 0);
-    } finally {
-      closeSync(fd);
-    }
-    if (head.includes(0)) return undefined;
-    return readFileSync(path, "utf8");
-  } catch {
-    return undefined;
-  }
-}
-
-/** Entries listed for a mentioned directory. */
-const LISTING_LIMIT = 500;
-
-/** A mentioned directory's entries, one a line, directories ending in `/`. */
-function directoryListing(path: string): string | undefined {
-  try {
-    const entries = readdirSync(path, { withFileTypes: true })
-      .map((entry) => `${entry.name}${entry.isDirectory() ? "/" : ""}`)
-      .sort();
-    const shown = entries.slice(0, LISTING_LIMIT);
-    if (entries.length > shown.length) shown.push(`… ${entries.length - shown.length} more`);
-    return `${shown.join("\n")}\n`;
-  } catch {
-    return undefined;
-  }
-}
-
-function describeExit(exit: ProcessExit): string {
-  if (exit.error) return exit.error.message;
-  if (exit.signal) return `signal ${exit.signal}`;
-  return `exit code ${exit.code}`;
-}
 
 function usageOf(response: unknown): TokenUsage | undefined {
   const usage = pick(response, "usage");
@@ -112,7 +43,7 @@ function usageOf(response: unknown): TokenUsage | undefined {
 }
 
 /** One running agent process with at most one ACP session, emitting normalized events. */
-export class AcpSession {
+export class AcpSession implements DriverSession {
   sessionId?: string;
   private readonly permissions = new Map<
     string,

@@ -85,8 +85,12 @@ export function toBlocks(items: readonly Item[]): Block[] {
         break;
       case "tool": {
         // A question is asked through its own card; the call itself is not a transcript row, unless it
-        // also carries a document to read.
-        if (item.summary?.questions && !item.summary.document) break;
+        // also carries a document to read. Answers given within the turn show as the answer record.
+        if (item.summary?.questions && !item.summary.document) {
+          const answers = item.summary.answers;
+          if (answers?.length) blocks.push({ kind: "answers", key: item.id, answers });
+          break;
+        }
         const last = blocks.at(-1);
         if (item.summary?.agent && last?.kind === "agents") last.items.push(item);
         else if (item.summary?.agent) blocks.push({ kind: "agents", key: item.id, items: [item] });

@@ -3,9 +3,9 @@ import { resolve } from "node:path";
 import { render } from "ink";
 import type { Detection } from "../agents/detect.ts";
 import type { AgentProfile } from "../agents/types.ts";
-import type { AgentEvent } from "../core/events.ts";
+import type { AgentEvent, SessionSummary } from "../core/events.ts";
 import type { Transcript } from "../core/transcript.ts";
-import { AcpSession, SessionError, type SessionSummary } from "../drivers/acp/session.ts";
+import { type DriverSession, SessionError, startSession } from "../drivers/index.ts";
 import { createIdleNotifier } from "../integrations/terminal/notify.ts";
 import { createTerminalTitle, type TerminalTitle } from "../integrations/terminal/title.ts";
 import { createWarpNotifier } from "../integrations/warp/notify.ts";
@@ -220,9 +220,9 @@ async function runOnce(
   const logFile = logFileFor(profile.id);
   const interactive = process.stdout.isTTY === true;
   if (interactive) process.stdout.write(painter.color(`Starting ${profile.displayName}…`, "text.secondary"));
-  let session: AcpSession;
+  let session: DriverSession;
   try {
-    session = await AcpSession.start(
+    session = await startSession(
       {
         profile,
         executable: detection.path as string,
@@ -331,12 +331,14 @@ async function runOnce(
             readConfigNotes(profile, category, { executable: detection.path as string, cwd: options.cwd, logFile }),
         }
       : {}),
-    ...(profile.native?.rename && capabilities.sessions.list
-      ? {
-          renameSession: (name: string, signal: AbortSignal) =>
-            renameInAgent(profile, detection.path as string, options.cwd, session, name, signal),
-        }
-      : {}),
+    ...(session.renameSession
+      ? { renameSession: (name: string) => renameInSession(session, name) }
+      : profile.native?.rename && capabilities.sessions.list
+        ? {
+            renameSession: (name: string, signal: AbortSignal) =>
+              renameInAgent(profile, detection.path as string, options.cwd, session, name, signal),
+          }
+        : {}),
     copyText: (text) => copyText(text),
     gitChanges: () => gitChanges(options.cwd),
     gitFileTexts: (path) => gitFileTexts(options.cwd, path),
@@ -429,7 +431,7 @@ async function renameInAgent(
   profile: AgentProfile,
   executable: string,
   cwd: string,
-  session: AcpSession,
+  session: DriverSession,
   name: string,
   signal: AbortSignal,
 ): Promise<boolean> {
@@ -444,6 +446,15 @@ async function renameInAgent(
     signal,
   });
   if (signal.aborted) return false;
+  const listed = await session.listSessions();
+  return listed.find((entry) => entry.sessionId === sessionId)?.title === name;
+}
+
+/** Renames the session with the protocol's own request and checks the session list for the new name. */
+async function renameInSession(session: DriverSession, name: string): Promise<boolean> {
+  const sessionId = session.sessionId;
+  if (!sessionId || !session.renameSession) return false;
+  await session.renameSession(name);
   const listed = await session.listSessions();
   return listed.find((entry) => entry.sessionId === sessionId)?.title === name;
 }

@@ -29,6 +29,13 @@ export interface StartOptions {
 
 const TAIL_LINES = 40;
 
+/** How the agent process ended, for messages. */
+export function describeExit(exit: ProcessExit): string {
+  if (exit.error) return exit.error.message;
+  if (exit.signal) return `signal ${exit.signal}`;
+  return `exit code ${exit.code}`;
+}
+
 export function startAgentProcess(options: StartOptions): AgentProcess {
   mkdirSync(dirname(options.logFile), { recursive: true });
   const log = createWriteStream(options.logFile, { flags: "a" });
