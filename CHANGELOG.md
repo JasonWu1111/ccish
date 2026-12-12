@@ -2,6 +2,16 @@
 
 Each section is the notes of one release, as published on its [GitHub release](https://github.com/JasonWu1111/ccish/releases). The commit that sets a new version in `package.json` adds its section here: a first paragraph that sums the release up, then `### Added`, `### Changed` or `### Fixed` lists. The release workflow adds the install command and the link to the changes.
 
+## 0.2.0
+
+The OpenAI Codex CLI joins: `ccish codex`.
+
+### Added
+
+- **`ccish codex` runs the Codex CLI** through `codex app-server`, Codex's own structured interface, with the same transcript, diffs, permission prompts and keys as `ccish agy`. Sessions are Codex's threads: `--resume`, `--continue`, `/resume` with their history, `/clear`, `/rename`, `/model` and `/effort`. Shift+Tab cycles through Codex's permission presets: Read Only (manual mode), Default (accept edits), Approve for me (auto mode: Codex's automatic reviewer answers requests for more access) and Plan; Full Access shows only in a session started with `--dangerously-skip-permissions`. Command and edit approvals, questions in plan mode, messages that join the running turn, `/compact` and `/review`, `@` files, images, subagents and background commands all work; `--print` runs `codex exec`. Commands that exist only in Codex's own interface, such as `/status` and `/mcp`, open it on the current session and bring you back. Requires Codex CLI 0.169.0 or newer, signed in or set up with a model provider of your own.
+- **Questions the agent's turn waits on** show on the question card while the turn runs, and the answers go back to that turn; Esc or `Chat about this` stops it. The answers show as the answer record, as for questions asked at the end of a turn.
+- **For distributions:** `AgentProfile.protocol` takes `codex-app-server` besides `acp`.
+
 ## 0.1.4
 
 Reliable clipboard image pasting on macOS, including Cmd+V in Warp.
