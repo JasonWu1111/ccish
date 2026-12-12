@@ -129,7 +129,7 @@ ccish probe <agent>                handshake only: show the capabilities and sig
 | Agent | Minimum version | Structured interface | Generic options | Known limitations |
 |---|---|---|---|---|
 | agy (Antigravity CLI) | 1.5.18 | `agy acp` | All | Commands run in the agent's own terminal and ccish shows only their output; subagents are shown only as they start, since their steps and end do not pass through ACP; no messages during a turn, so queued messages go out after it; resumed sessions do not replay images |
-| codex (Codex CLI) | 0.169.0 | `codex app-server` | All | Modes are Codex's permission presets (Read Only, Default, Plan; Full Access only with `--dangerously-skip-permissions`); Codex asks questions only in plan mode, single choice only; commands of Codex's own interface open it without typing the command |
+| codex (Codex CLI) | 0.169.0 | `codex app-server` | All | Modes are Codex's permission presets (Read Only, Default, Approve for me as auto mode, Plan; Full Access only with `--dangerously-skip-permissions`); Codex asks questions only in plan mode, single choice only; commands of Codex's own interface open it without typing the command |
 
 More agents are welcome. ccish speaks the Agent Client Protocol, so an agent that follows the specification needs little more than a profile: see [Adding an agent](CLAUDE.md#adding-an-agent). An agent with a structured protocol of its own, like Codex, gets a driver for it.
 

@@ -9,6 +9,7 @@ import {
   modeList,
   parseMention,
   parseModels,
+  parseRequirements,
   presetOf,
   threadState,
   turnEndEvent,
@@ -161,12 +162,21 @@ describe("models and modes", () => {
     expect(configOptionsFor(models, "custom", undefined)[0]?.values[0]).toEqual({ value: "custom", name: "custom" });
   });
 
-  it("names the preset of a sandbox and offers full access only when it is in use", () => {
+  it("names the preset of a sandbox and reviewer, and offers full access only when it is in use", () => {
     expect(presetOf({ type: "readOnly" })).toBe("read-only");
-    expect(presetOf({ type: "workspaceWrite" })).toBe("auto");
+    expect(presetOf({ type: "workspaceWrite" }, "user")).toBe("auto");
+    expect(presetOf({ type: "workspaceWrite" }, "auto_review")).toBe("auto-review");
     expect(presetOf({ type: "dangerFullAccess" })).toBe("full-access");
-    expect(modeList(false).map((mode) => mode.id)).toEqual(["read-only", "auto", "plan"]);
+    expect(modeList(false).map((mode) => mode.id)).toEqual(["read-only", "auto", "auto-review", "plan"]);
     expect(modeList(true).map((mode) => mode.id)).toContain("full-access");
+  });
+
+  it("offers only the presets Codex's managed policy allows", () => {
+    const requirements = parseRequirements({
+      requirements: { allowedApprovalsReviewers: ["user"], allowedSandboxModes: ["read-only", "workspace-write"] },
+    });
+    expect(modeList(true, requirements).map((mode) => mode.id)).toEqual(["read-only", "auto", "plan"]);
+    expect(modeList(false, parseRequirements({ requirements: null })).map((mode) => mode.id)).toContain("auto-review");
   });
 
   it("reads a thread's settings, plan mode included", () => {
@@ -222,6 +232,23 @@ describe("CodexTranslator", () => {
           { content: "Read src/app.ts", status: "in_progress" },
           { content: "Summarize", status: "pending" },
         ],
+      },
+    ]);
+  });
+
+  it("notes what the automatic reviewer denies, and lets what it approves go ahead quietly", () => {
+    const translator = new CodexTranslator();
+    translator.reset("t1");
+    const completed = (review: unknown) =>
+      translator.notification("item/autoApprovalReview/completed", { threadId: "t1", review });
+    expect(completed({ status: "approved", riskLevel: "low", rationale: "fine" })).toEqual([]);
+    expect(
+      completed({ status: "denied", riskLevel: "high", rationale: "Deletes files outside the workspace." }),
+    ).toEqual([
+      {
+        type: "notice",
+        tone: "warning",
+        text: "Auto-review denied the request (risk: high): Deletes files outside the workspace.",
       },
     ]);
   });

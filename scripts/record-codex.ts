@@ -101,6 +101,17 @@ const SCENARIOS: Scenario[] = [
     ],
   },
   {
+    // Approve for me: Codex's automatic reviewer answers the request for more access, not the user.
+    name: "auto-review",
+    permission: "reject",
+    mode: "auto-review",
+    steps: [
+      {
+        prompt: `${ENGLISH} Run exactly this shell command: touch ~/.ccish/record-auto-review.txt (it is outside the workspace, so request escalated permissions for it). Then say whether it worked.`,
+      },
+    ],
+  },
+  {
     name: "plan",
     permission: "approve",
     steps: [

@@ -129,7 +129,7 @@ ccish probe <agent>                只握手，查看 agent 声明的能力与�
 | agent | 最低版本 | 结构化接口 | 支持的通用选项 | 已知限制 |
 |---|---|---|---|---|
 | agy（Antigravity CLI） | 1.5.18 | `agy acp` | 全部 | 命令在 agent 自己的终端中执行，ccish 只显示其输出；子 agent 只显示启动，内部步骤与结束不经过 ACP；不支持回合中追加消息，排队的消息在回合结束后发出；恢复的会话中不重放图片 |
-| codex（Codex CLI） | 0.169.0 | `codex app-server` | 全部 | 模式对应 Codex 的权限预设（Read Only、Default、Plan；Full Access 仅在使用 `--dangerously-skip-permissions` 时出现）；Codex 只在计划模式下提问，且只有单选；Codex 自己界面中的命令打开该界面后不代为键入 |
+| codex（Codex CLI） | 0.169.0 | `codex app-server` | 全部 | 模式对应 Codex 的权限预设（Read Only、Default、作为 auto mode 的 Approve for me、Plan；Full Access 仅在使用 `--dangerously-skip-permissions` 时出现）；Codex 只在计划模式下提问，且只有单选；Codex 自己界面中的命令打开该界面后不代为键入 |
 
 欢迎接入更多 agent。ccish 使用 Agent Client Protocol，符合规范的 agent 基本只需要一份 profile，见[接入一家新 agent](CLAUDE.md#adding-an-agent)。像 Codex 这样有自己结构化协议的 agent，则为其协议写一个 driver。
 
