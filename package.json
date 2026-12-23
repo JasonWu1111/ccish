@@ -1,6 +1,6 @@
 {
   "name": "ccish",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Use agent CLIs such as the Google Antigravity CLI and the OpenAI Codex CLI with a Claude Code style terminal interface",
   "license": "MIT",
   "author": "JasonWu1111",

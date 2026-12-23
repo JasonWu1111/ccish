@@ -2,6 +2,17 @@
 
 Each section is the notes of one release, as published on its [GitHub release](https://github.com/JasonWu1111/ccish/releases). The commit that sets a new version in `package.json` adds its section here: a first paragraph that sums the release up, then `### Added`, `### Changed` or `### Fixed` lists. The release workflow adds the install command and the link to the changes.
 
+## 0.2.1
+
+`/rename` works when agy is slow to start, and `@` finds hidden files outside git repositories.
+
+### Fixed
+
+- **`/rename` in `ccish agy` works on a cold start.** ccish renames an agy session by typing into agy's own interface out of sight. When agy took a few seconds to start, for example after an update or a day without use, ccish typed before agy could take input, and the result was `Could not rename the session in Antigravity.` It now waits until agy has started drawing.
+- **Commands that open agy's own interface, such as `/mcp`, are typed in on a cold start too.** They were lost in the same way, leaving agy open with an empty input box.
+- **`@` lists hidden files and directories outside a git repository,** such as `.agents/` and `.env`, as Claude Code does. Version control, dependency, build output and cache directories (`.git`, `node_modules`, `.venv`, `.cache` and the like) stay out of the list.
+- **`@` offers files from every top-level directory of a very large folder.** Past 50,000 entries, directories late in the alphabet lost their files from the list; now the entries closest to the top are kept.
+
 ## 0.2.0
 
 The OpenAI Codex CLI joins: `ccish codex`.
