@@ -1,17 +1,45 @@
 import { spawnSync } from "node:child_process";
 import * as pty from "node-pty";
 
+const START_TIMEOUT_MS = 30_000;
 const READY_QUIET_MS = 800;
 const READY_TIMEOUT_MS = 15_000;
 const TYPE_DELAY_MS = 4;
 
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
+/**
+ * Tells from an interface's output when it takes input: once it has started drawing and then been
+ * quiet for a moment. An interface can be silent for seconds as it starts, and keys typed before it
+ * sets the terminal up are lost, so silence counts only after its first escape sequence. Output
+ * without one is a message printed before the interface opens, or the terminal echoing keys.
+ */
+export function createReadiness() {
+  let drawing = false;
+  let lastOutput = Date.now();
+  return {
+    output(data: string): void {
+      if (data.includes("\x1b")) drawing = true;
+      lastOutput = Date.now();
+    },
+    /** Resolves true when the interface takes input, false when it stopped or never started drawing. */
+    async wait(stopped: () => boolean): Promise<boolean> {
+      const startDeadline = Date.now() + START_TIMEOUT_MS;
+      while (!drawing && !stopped() && Date.now() < startDeadline) await sleep(50);
+      if (!drawing || stopped()) return false;
+      const deadline = Date.now() + READY_TIMEOUT_MS;
+      await sleep(READY_QUIET_MS);
+      while (!stopped() && Date.now() < deadline && Date.now() - lastOutput < READY_QUIET_MS) await sleep(100);
+      return !stopped();
+    },
+  };
+}
+
 export interface NativeRunOptions {
   command: string;
   args: readonly string[];
   cwd: string;
-  /** Typed into the interface once it is idle, followed by Enter. */
+  /** Typed into the interface once it takes input, followed by Enter. */
   typeOnReady?: string;
 }
 
@@ -35,7 +63,7 @@ export async function runNativeInterface(options: NativeRunOptions): Promise<num
     cwd: options.cwd,
     env: process.env as Record<string, string>,
   });
-  let lastOutput = Date.now();
+  const readiness = createReadiness();
   let exited = false;
   const exit = new Promise<number>((resolve) => {
     child.onExit(({ exitCode }) => {
@@ -44,7 +72,7 @@ export async function runNativeInterface(options: NativeRunOptions): Promise<num
     });
   });
   child.onData((data) => {
-    lastOutput = Date.now();
+    readiness.output(data);
     stdout.write(data);
   });
   const forward = (data: Buffer | string) => child.write(typeof data === "string" ? data : data.toString("utf8"));
@@ -60,18 +88,13 @@ export async function runNativeInterface(options: NativeRunOptions): Promise<num
   stdin.resume();
   stdout.on("resize", resize);
 
-  if (options.typeOnReady) {
-    const deadline = Date.now() + READY_TIMEOUT_MS;
-    await sleep(READY_QUIET_MS);
-    while (!exited && Date.now() < deadline && Date.now() - lastOutput < READY_QUIET_MS) await sleep(100);
-    if (!exited) {
-      for (const char of options.typeOnReady) {
-        child.write(char);
-        await sleep(TYPE_DELAY_MS);
-      }
-      await sleep(250);
-      child.write("\r");
+  if (options.typeOnReady && (await readiness.wait(() => exited))) {
+    for (const char of options.typeOnReady) {
+      child.write(char);
+      await sleep(TYPE_DELAY_MS);
     }
+    await sleep(250);
+    child.write("\r");
   }
 
   const code = await exit;
@@ -100,8 +123,8 @@ const UNSEEN_EXIT_TIMEOUT_MS = 10_000;
 
 /**
  * Runs the agent's own interface out of sight, in a pseudo-terminal of its own: each line is typed
- * in once the interface is idle, followed by Enter. Nothing it draws is shown or read; the caller
- * checks the outcome through the protocol. Resolves whether the interface exited by itself.
+ * in once the interface takes input, followed by Enter. Nothing it draws is shown or read; the
+ * caller checks the outcome through the protocol. Resolves whether the interface exited by itself.
  */
 export async function runNativeUnseen(options: {
   command: string;
@@ -117,11 +140,9 @@ export async function runNativeUnseen(options: {
     cwd: options.cwd,
     env: process.env as Record<string, string>,
   });
-  let lastOutput = Date.now();
+  const readiness = createReadiness();
   let exited = false;
-  child.onData(() => {
-    lastOutput = Date.now();
-  });
+  child.onData((data) => readiness.output(data));
   child.onExit(() => {
     exited = true;
   });
@@ -129,15 +150,10 @@ export async function runNativeUnseen(options: {
     if (!exited) child.kill();
   };
   options.signal?.addEventListener("abort", stop);
-  const idle = async () => {
-    const deadline = Date.now() + READY_TIMEOUT_MS;
-    await sleep(READY_QUIET_MS);
-    while (!exited && Date.now() < deadline && Date.now() - lastOutput < READY_QUIET_MS) await sleep(100);
-  };
+  const stopped = () => exited || options.signal?.aborted === true;
   try {
     for (const line of options.lines) {
-      await idle();
-      if (exited || options.signal?.aborted) break;
+      if (!(await readiness.wait(stopped))) return exited && !options.signal?.aborted;
       for (const char of line) {
         child.write(char);
         await sleep(TYPE_DELAY_MS);
@@ -146,7 +162,7 @@ export async function runNativeUnseen(options: {
       child.write("\r");
     }
     const deadline = Date.now() + UNSEEN_EXIT_TIMEOUT_MS;
-    while (!exited && Date.now() < deadline && !options.signal?.aborted) await sleep(100);
+    while (!stopped() && Date.now() < deadline) await sleep(100);
     return exited && !options.signal?.aborted;
   } finally {
     options.signal?.removeEventListener("abort", stop);
