@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { suggestPaths } from "../ui/mentions.ts";
 import { imagePathFromPaste, readImageFile, resolveMacClipboardImage } from "./clipboard.ts";
 import { directoryEntries, projectFiles, resolveMentions, withDirectories } from "./files.ts";
 
@@ -107,6 +108,35 @@ describe("project files", () => {
     expect(listed).toContain("src/app.ts");
     expect(listed).toContain(".gitignore");
     expect(listed).not.toContain("src/utils/strings.ts");
+  });
+
+  it("lists hidden files and directories outside a repository, except version control, caches and dependencies", async () => {
+    const plain = project();
+    for (const path of [".agents/skills/demo/SKILL.md", ".env", "sub/.git/HEAD", ".venv/lib/a.py", ".cache/c.txt"]) {
+      mkdirSync(join(plain, path, ".."), { recursive: true });
+      writeFileSync(join(plain, path), "x\n");
+    }
+    // A worktree or submodule has a `.git` file instead of a directory.
+    writeFileSync(join(plain, "sub/main.ts"), "x\n");
+    writeFileSync(join(plain, "src/.git"), "gitdir: elsewhere\n");
+    const listed = await projectFiles(plain)();
+    expect(listed.filter((path) => path.split("/").some((name) => name.startsWith(".")))).toEqual([
+      ".agents/",
+      ".agents/skills/",
+      ".agents/skills/demo/",
+      ".agents/skills/demo/SKILL.md",
+      ".env",
+    ]);
+    expect(listed).toContain("sub/main.ts");
+    expect(suggestPaths(listed, ".agent")[0]).toBe(".agents/");
+  });
+
+  it("keeps the files closest to the top when there are too many to list", () => {
+    const deep = Array.from({ length: 60_000 }, (_, i) => `a/b/c/${i}.ts`);
+    const listed = withDirectories([...deep, "z/late.ts"]);
+    expect(listed).toHaveLength(50_000);
+    expect(listed).toContain("z/late.ts");
+    expect(listed.slice(0, 4)).toEqual(["a/", "a/b/", "a/b/c/", "z/"]);
   });
 
   it("lists a directory named by a path outside the project, relative to it or from ~/", async () => {

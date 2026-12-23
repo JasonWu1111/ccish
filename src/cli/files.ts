@@ -9,8 +9,26 @@ import type { PromptMention } from "../core/prompt.ts";
 const FILE_LIMIT = 50_000;
 /** A listing this fresh is reused rather than read again. */
 const FRESH_MS = 5000;
-/** Directories skipped when the project is not a git repository. */
-const SKIPPED = new Set(["node_modules", ".git", "dist", "build", "target", "coverage", "__pycache__"]);
+/**
+ * Directories skipped when the project is not a git repository: version control, dependencies, build
+ * output and caches. Other hidden directories, such as `.agents`, are listed.
+ */
+const SKIPPED = new Set([
+  ".git",
+  ".hg",
+  ".svn",
+  "node_modules",
+  ".venv",
+  ".pnpm-store",
+  "dist",
+  "build",
+  ".build",
+  "target",
+  "coverage",
+  "__pycache__",
+  ".gradle",
+  ".cache",
+]);
 
 function gitFiles(cwd: string): Promise<string[] | undefined> {
   return new Promise((resolveFiles) => {
@@ -35,24 +53,34 @@ function walk(cwd: string): string[] {
       continue;
     }
     for (const entry of entries) {
-      if (entry.name.startsWith(".") && entry.name !== ".github") continue;
       const path = dir ? `${dir}/${entry.name}` : entry.name;
       if (entry.isDirectory()) {
         if (!SKIPPED.has(entry.name)) queue.push(path);
-      } else if (entry.isFile()) files.push(path);
+      } else if (entry.isFile() && entry.name !== ".git") files.push(path);
     }
   }
   return files;
 }
 
-/** Files with their directories, which end in `/`. */
+/** At most `count` of the paths, those closest to the top: a limit then cuts depth, not whole top-level directories. */
+function shallowest(paths: string[], count: number): string[] {
+  if (paths.length <= count) return paths;
+  return paths
+    .map((path) => ({ path, depth: path.split("/").length }))
+    .sort((a, b) => a.depth - b.depth)
+    .slice(0, count)
+    .map((entry) => entry.path);
+}
+
+/** Files with their directories, which end in `/`; beyond the limit, the ones closest to the top. */
 export function withDirectories(files: readonly string[]): string[] {
   const directories = new Set<string>();
   for (const file of files) {
     const parts = file.split("/");
     for (let i = 1; i < parts.length; i++) directories.add(`${parts.slice(0, i).join("/")}/`);
   }
-  return [...[...directories].sort(), ...[...files].sort()].slice(0, FILE_LIMIT);
+  const listed = shallowest([...directories], FILE_LIMIT);
+  return [...listed.sort(), ...shallowest([...files], FILE_LIMIT - listed.length).sort()];
 }
 
 /** The project's files for `@` suggestions: git's view when the directory is a repository. */
